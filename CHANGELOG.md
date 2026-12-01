@@ -4,6 +4,14 @@ Release notes for the AgentGate lab stack in this repository. This file
 describes the v1.0.0 snapshot. It is not a git tag and it is not a GitHub
 Release.
 
+## [Unreleased] - sample Quick Check report, CI test floor (1 December 2026)
+
+- `site/sample-quick-check.html`: a synthetic, redacted sample of the $149 MCP Quick Check, revived from the unmerged `claude/quick-check-sample` branch (1 November) and updated to the current deliverables: tool classes (scanner and reviewed), the offer's three flags, two flagged paths with their caveats, the top 5 fixes, and the sealed evidence packet. Every figure on the page comes from the code. `tests/test_sample_quick_check.py` (10) keeps the page in sync with it and compares the committed packet byte for byte with the generator's output.
+- `site/sample/quick-check/`: the input config and the packet, generated with the new `--sample` flag (published demo key, marked SAMPLE): `python -m agent_gateway.vendor_risk_proof --config ../site/sample/quick-check/helpdesk-mcp.json --sample --generated-at 2026-12-01T00:00:00Z --out-dir ../site/sample/quick-check`. Without `--sample` the CLI still refuses to seal without a real key.
+- `site/index.html`: the hero and the Quick Check card link the sample report, and the card's packet link points at the Quick Check packet. The hero no longer places the fix list inside the sealed packet. Two links to the retired `#services` anchor (README, offer page) now point at `#pricing`.
+- `.github/workflows/atlas-agent-audit.yml`: the agent-gateway collect floor rises from 860 to 1,400 (the suite collected 1,421 when it was set). Dropping three test files (976 collected) passed the old floor and fails the new one.
+- Tests: 1,432 passed after this change (1,421 before).
+
 ## [Unreleased] - v13 item 1: owed links merge before either session emits (1 December 2026)
 
 - `leakage_budget.py`: a link that should merge and did not (refused as `P3_BUSY` while a reservation was in flight, or `P3_LIMIT`) is kept as an open edge, and a link made while neither session was attached joins a pending group, one union-find per source. `attach` brings in the attaching session's pending groups; `reserve` merges every open edge that touches its coalition first and otherwise refuses with `P3_BUSY` (retryable) or `P3_UNLINKED_EDGE`. Both tables hold at most 4,096 entries; past that a new link is refused (`P3_LIMIT`) rather than forgotten. A link on a source the coalition does not merge on is not owed. `owed_edges(session_id)` reports what a session owes.

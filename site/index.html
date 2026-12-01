@@ -128,6 +128,7 @@
         <p class="kicker">One coalition ledger</p>
         <ul>
           <li>Coalitions of linked sessions share one integer quarter-bit budget (default 32 bits).</li>
+          <li>Links are not dropped: one that meets a reservation in flight is merged before either session&rsquo;s next outbound event, and one made before either session is attached takes effect when the first of them is.</li>
           <li>Every outbound event pays for continuation bit + Elias-gamma timing gap + member choice + tool selection + content (typed field codes or raw-DEFLATE length).</li>
           <li>Withheld results never refund budget charges.</li>
           <li>In enforce mode, over-budget events return JSON-RPC -32082 and are held for human approval, never auto-released. In log-only mode the same event is logged and admitted.</li>

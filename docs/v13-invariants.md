@@ -1,6 +1,6 @@
-# v13 invariants (design note, not implemented)
+# v13 invariants
 
-Status: design note only. Nothing in this file is implemented, wired, or tested. It records the three invariants proposed for v13 so the work can be reviewed before any code lands. Written 15 November 2026 against the v14 tree (`agent-gateway/agent_gateway/`), after the E2 transcript enumerator in `agent-gateway/tests/test_p3_e2.py` moved onto one observation clock ([DESIGN.md](DESIGN.md), section 15).
+Status, 1 December 2026: item 1 is implemented and tested (see its status paragraph and [DESIGN.md](DESIGN.md), section 15, "Causal edges (v13)"). Items 2 and 3 are still design only: nothing in them is implemented, wired, or tested. The note records the three invariants proposed for v13 so the work can be reviewed before code lands. Written 15 November 2026 against the v14 tree (`agent-gateway/agent_gateway/`), after the E2 transcript enumerator in `agent-gateway/tests/test_p3_e2.py` moved onto one observation clock ([DESIGN.md](DESIGN.md), section 15).
 
 Constraints that hold for all three:
 
@@ -24,6 +24,14 @@ Constraints that hold for all three:
 **Checked by.** The observable-transcript enumerator in `test_p3_e2.py` is the oracle. New bounded enumerations over fork trees of depth at most 2 with at most 3 workers, adoption interleaved with emission, assert that a share sum at most B implies at most 2^(B+1) distinct observables. New mutants M12 (a fork mints budget), M13 (an edge without a merge), and M14 (a dropped adoption) must each fail the assertion the real ledger passes.
 
 **Out of scope, stated.** Channels the gateway does not mediate. Several gateway processes: one ledger per process remains the limit until a fencing-token store exists.
+
+**Status, 1 December 2026: implemented, with one part deferred.** Measured against the four mechanisms above:
+
+- *Causal edges force merges* and *asynchronous hand-offs*: implemented in `leakage_budget.py`. A link that should merge and did not (refused as `P3_BUSY`, or `P3_LIMIT`) is an open edge; a link made while neither side was attached joins a pending group that the first member to attach brings in. `reserve` merges what is owed first and otherwise refuses with `P3_BUSY` or `P3_UNLINKED_EDGE`. Both lost-link paths this closes were live in the engine: `_p3_try_link` dropped a link refused as `P3_BUSY`, and a link between two unattached sessions was forgotten.
+- *One observation clock*: holds as a consequence. Linked sessions are merged before either emits, and a coalition has one `last_slot`.
+- *Budget shares as caveats*: deferred. Inside one process the bound does not need shares: linked sessions share one coalition budget, and `agw2` counters keyed by chain tag already stop a derived token from minting budget (M12 below is that check). Per-worker shares would add a per-worker cap, not the bound.
+- Checked by: lockstep enumerations of every schedule of up to five actions over two alphabets (pre-attach links, and links racing a held reservation), asserting at each admitted reservation that every attached session linked to the emitter by an enabled source is in its coalition. M13 and M14 break that property on the ledger alone; M5 alone no longer does, because the edge record refuses it. M12 is refused by the existing subtree enumeration in `test_capability_token.py`. The fork-tree and transcript-count enumerations sketched under *Checked by* were replaced by this property, which is stronger per schedule: it checks the coalition structure at every admission rather than counting transcripts at the end.
+- Not covered: links made before the engine's first `attach_leakage_budget`, when there is no ledger yet.
 
 ## 2. Sound literal-shell and AST abstract interpretation
 

@@ -4,6 +4,16 @@ Release notes for the AgentGate lab stack in this repository. This file
 describes the v1.0.0 snapshot. It is not a git tag and it is not a GitHub
 Release.
 
+## [Unreleased] - v13 item 1: owed links merge before either session emits (1 December 2026)
+
+- `leakage_budget.py`: a link that should merge and did not (refused as `P3_BUSY` while a reservation was in flight, or `P3_LIMIT`) is kept as an open edge, and a link made while neither session was attached joins a pending group, one union-find per source. `attach` brings in the attaching session's pending groups; `reserve` merges every open edge that touches its coalition first and otherwise refuses with `P3_BUSY` (retryable) or `P3_UNLINKED_EDGE`. Both tables hold at most 4,096 entries; past that a new link is refused (`P3_LIMIT`) rather than forgotten. A link on a source the coalition does not merge on is not owed. `owed_edges(session_id)` reports what a session owes.
+- `pep.py`: a carrier link refused as `P3_BUSY` is recorded on the decision chain as `P3_LINK_DEFERRED` instead of being dropped silently, and an attach that brought in pending links is recorded as `P3_MERGE` with source `pending`. A refused reserve surfaces as `leakage_budget_hold` (JSON-RPC -32082) with its reason, as before.
+- `tests/p3_reference.py`: the reference model applies the same rules from an explicit edge list. E2-L's lockstep comparison includes the owed-edge count, and I2 holds except for edges a coalition already owed, which a refused reserve still merges.
+- `tests/test_p3_e2.py`, E2-V13: witnesses for both lost-link cases and two lockstep enumerations (37,448 and 19,607 schedules of up to five actions) that check, at every admitted reservation, that each attached session linked to the emitter by an enabled source is in its coalition. Mutants M13 (edge record off) and M14 (pending links dropped) break that property; M5 alone no longer does, so the M5 rows run with the edge record off, and a new test shows each M5 variant refused or healed. `tests/test_capability_token.py`: M12, counters keyed per token, is refused by the subtree enumeration.
+- `tests/test_p3_wiring.py`: deferred and pre-attach links through the engine, and M5 at the gateway refused with `P3_UNLINKED_EDGE`.
+- Not covered: links made before the engine's first `attach_leakage_budget`; several gateway processes.
+- Tests: gateway, Python 3.12.3, 1 December 2026, with `php` present: **1,451 passed** (1,432 before this change).
+
 ## [Unreleased] - vendor-risk proof packet (13 November 2026)
 
 - `agent_gateway/vendor_risk_proof.py`: `VendorRiskProofGenerator` takes an MCP configuration (servers and tool definitions), an optional approved-pin baseline and an optional decision log, and writes `vendor_risk_attestation.json` and `vendor_risk_report.html`. It reuses `schema_integrity_guard` (pins, HMAC-SHA256 sealed updates, name collisions), `toxic_combinations` (exposure matrix and paths), `egress_uri_guard` (server endpoints), `mcp_blueprint` (mutation verbs, read-only SQL templates), `capability_token`, `audit_chain` and `sarif_export`. Standard library only.

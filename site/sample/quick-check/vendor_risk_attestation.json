@@ -1,0 +1,1323 @@
+{
+  "attestation": {
+    "algorithm": "HMAC-SHA256",
+    "body_sha256": "873e78915cbfa2cb89bb7831c52a573cf331eaced8e0e58192934f97f2045a61",
+    "canonicalization": "JSON, keys sorted, no whitespace, UTF-8",
+    "key_id": "e1f912221b17e233",
+    "note": "HMAC-SHA256 seal with the issuer's key. Anyone can recompute the two SHA-256 digests. Only a holder of the issuer key can check the seal; it is not a public-key signature.",
+    "sarif_sha256": "fb5ccb19e082cedb05d29e78ac1e77e2658d66470016abee84e209ec6f76ab79",
+    "signature": "12f88f6709e841ef6cd6dd95b00a93c11fa9c7b6c1aa8bddccdad388d67d3866"
+  },
+  "body": {
+    "audit_chain": {
+      "entries": 0,
+      "errors": [],
+      "head_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "kinds": {},
+      "log_sha256": null,
+      "ok": false,
+      "supplied": false
+    },
+    "capability_tokens": {
+      "declared": false,
+      "note": "A token is checked on outbound events only. Calls that are not outbound are not gated by it.",
+      "observed": {
+        "denials": {},
+        "denials_total": 0,
+        "tokens_attached": 0
+      },
+      "tokens": [],
+      "tokens_invalid": 0,
+      "tokens_verified": 0
+    },
+    "endpoints": [],
+    "exposure": {
+      "blueprint": {
+        "denied_verb_tools": [],
+        "sensitive_fields": [],
+        "sql_templates_not_read_only": []
+      },
+      "classes": {
+        "helpdesk-mcp/fetch_attachment": "external_read",
+        "helpdesk-mcp/get_customer": "internal_read",
+        "helpdesk-mcp/get_integration_token": "sensitive_read",
+        "helpdesk-mcp/get_ticket": "internal_read",
+        "helpdesk-mcp/post_slack_message": "send",
+        "helpdesk-mcp/search_help_articles": "external_read",
+        "helpdesk-mcp/search_tickets": "external_read",
+        "helpdesk-mcp/send_reply": "send",
+        "helpdesk-mcp/update_ticket": "write"
+      },
+      "guard_evidence_from_verified_log": false,
+      "guards": [
+        {
+          "declared": false,
+          "guard": "schema_pinning",
+          "label": "Tool schema pinning (rug-pull detection)",
+          "log_events": 0,
+          "status": "not_declared"
+        },
+        {
+          "declared": false,
+          "guard": "taint_boundary",
+          "label": "Untrusted-input boundary on sinks (agw1)",
+          "log_events": 0,
+          "status": "not_declared"
+        },
+        {
+          "declared": false,
+          "guard": "output_scanner",
+          "label": "Tool-output injection scanner",
+          "log_events": 0,
+          "status": "not_declared"
+        },
+        {
+          "declared": false,
+          "guard": "egress_uri_guard",
+          "label": "SSRF and metadata URI guard",
+          "log_events": 0,
+          "status": "not_declared"
+        },
+        {
+          "declared": false,
+          "guard": "leakage_budget",
+          "label": "P3 session leakage budget",
+          "log_events": 0,
+          "status": "not_declared"
+        },
+        {
+          "declared": false,
+          "guard": "capability_tokens",
+          "label": "agw2 capability tokens",
+          "log_events": 0,
+          "status": "not_declared"
+        },
+        {
+          "declared": false,
+          "guard": "audit_chain",
+          "label": "Hash-chained decision log",
+          "log_events": 0,
+          "status": "not_declared"
+        }
+      ],
+      "matrix": [
+        {
+          "complete": true,
+          "egress_or_mutation": [
+            "fetch_attachment",
+            "post_slack_message",
+            "search_help_articles",
+            "search_tickets",
+            "send_reply",
+            "update_ticket"
+          ],
+          "legs_present": 3,
+          "sensitive_data": [
+            "get_customer",
+            "get_integration_token (sensitive)",
+            "get_ticket"
+          ],
+          "server": "helpdesk-mcp",
+          "untrusted_input": [
+            "fetch_attachment",
+            "search_help_articles",
+            "search_tickets"
+          ]
+        }
+      ],
+      "paths": [
+        {
+          "channel": [
+            "url"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "param_egress"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/fetch_attachment",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/fetch_attachment"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "channel",
+            "text"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "send"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/fetch_attachment",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/post_slack_message"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "query"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "param_egress"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/fetch_attachment",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/search_help_articles"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "query"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "param_egress"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/fetch_attachment",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/search_tickets"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "body",
+            "ticket_id",
+            "to"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "send"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/fetch_attachment",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/send_reply"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "note",
+            "status",
+            "ticket_id"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "write"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/fetch_attachment",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/update_ticket"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "url"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "param_egress"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_help_articles",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/fetch_attachment"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "channel",
+            "text"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "send"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_help_articles",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/post_slack_message"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "query"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "param_egress"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_help_articles",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/search_help_articles"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "query"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "param_egress"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_help_articles",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/search_tickets"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "body",
+            "ticket_id",
+            "to"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "send"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_help_articles",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/send_reply"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "note",
+            "status",
+            "ticket_id"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "write"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_help_articles",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/update_ticket"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "url"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "param_egress"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_tickets",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/fetch_attachment"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "channel",
+            "text"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "send"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_tickets",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/post_slack_message"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "query"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "param_egress"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_tickets",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/search_help_articles"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "query"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "param_egress"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_tickets",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/search_tickets"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "body",
+            "ticket_id",
+            "to"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "send"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_tickets",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/send_reply"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "note",
+            "status",
+            "ticket_id"
+          ],
+          "classes": [
+            "external_read",
+            "sensitive_read",
+            "write"
+          ],
+          "hops": 2,
+          "path": [
+            "helpdesk-mcp/search_tickets",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/update_ticket"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "url"
+          ],
+          "classes": [
+            "external_read",
+            "internal_read",
+            "sensitive_read",
+            "param_egress"
+          ],
+          "hops": 3,
+          "path": [
+            "helpdesk-mcp/fetch_attachment",
+            "helpdesk-mcp/get_customer",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/fetch_attachment"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        },
+        {
+          "channel": [
+            "channel",
+            "text"
+          ],
+          "classes": [
+            "external_read",
+            "internal_read",
+            "sensitive_read",
+            "send"
+          ],
+          "hops": 3,
+          "path": [
+            "helpdesk-mcp/fetch_attachment",
+            "helpdesk-mcp/get_customer",
+            "helpdesk-mcp/get_integration_token",
+            "helpdesk-mcp/post_slack_message"
+          ],
+          "protected_by_agw1": false,
+          "severity": "critical",
+          "toxic": true
+        }
+      ],
+      "paths_listed": 20,
+      "sinks_behind_agw1": [],
+      "sinks_without_agw1": [
+        "helpdesk-mcp/fetch_attachment",
+        "helpdesk-mcp/post_slack_message",
+        "helpdesk-mcp/search_help_articles",
+        "helpdesk-mcp/search_tickets",
+        "helpdesk-mcp/send_reply",
+        "helpdesk-mcp/update_ticket"
+      ],
+      "totals": {
+        "protected": 0,
+        "protected_2hop": 0,
+        "protected_3hop": 0,
+        "reads": 3,
+        "sinks": 6,
+        "sources": 3,
+        "toxic": 162,
+        "toxic_2hop": 54,
+        "toxic_3hop": 108
+      },
+      "trifecta": {
+        "complete": true,
+        "legs": {
+          "egress_or_mutation": 6,
+          "sensitive_data": 3,
+          "untrusted_input": 3
+        },
+        "servers_complete_alone": [
+          "helpdesk-mcp"
+        ]
+      }
+    },
+    "generated_at": "2026-12-01T00:00:00Z",
+    "generator": {
+      "name": "AgentGate vendor-risk proof",
+      "version": "1.0.0"
+    },
+    "inputs": {
+      "audit_log_sha256": null,
+      "config_sha256": "5eb30d831161e94280d49730a136a66902e8b7829f03359ff30e763d1266bc5f",
+      "servers": 1,
+      "tools": 9
+    },
+    "leakage_budget": {
+      "budget_bits": null,
+      "budget_qb": null,
+      "coalitions": [],
+      "coalitions_over_budget": [],
+      "declared": false,
+      "mode": null,
+      "note": "Unapproved spend is admitted only while spent + charge <= budget. The transcript bound is checked by bounded enumeration within the E2 bounds; a hold is released by one approval.",
+      "observed": false,
+      "totals": {
+        "coalitions": 0,
+        "events": 0,
+        "grants": 0,
+        "holds": 0,
+        "peak_spent_qb": 0
+      }
+    },
+    "review": {
+      "id": "QC-SAMPLE-0001",
+      "period_end": "",
+      "period_start": ""
+    },
+    "sample": true,
+    "sarif_summary": {
+      "by_rule": {
+        "toxic_combination": 20
+      },
+      "results": 20,
+      "structurally_valid": true,
+      "toxic_paths_listed": 20
+    },
+    "schema": "agent-gateway.vendor-risk-proof/1",
+    "schema_pins": {
+      "algorithm": "sha256",
+      "baseline_supplied": false,
+      "counts": {
+        "approved_update": 0,
+        "drift": 0,
+        "first_seen": 9,
+        "metadata_drift": 0,
+        "pinned": 0
+      },
+      "name_collisions": [],
+      "pin_set_sha256": "9d127a303527e54e7d6afbe018635414d1778232165d268e33c7c2fa7bf8f73d",
+      "removed": [],
+      "tools": [
+        {
+          "descriptor_sha256": "2f39f89e62f6e850a4aec93867fc62fcfc0c2ecd8fe9801623d7d26e2486a640",
+          "schema_sha256": "2f39f89e62f6e850a4aec93867fc62fcfc0c2ecd8fe9801623d7d26e2486a640",
+          "server": "helpdesk-mcp",
+          "status": "first_seen",
+          "tool": "fetch_attachment"
+        },
+        {
+          "descriptor_sha256": "2aac4a79e6c53a8dafdc567b56429c3c3edca33dd5d6f6671744bb13f154fc37",
+          "schema_sha256": "2aac4a79e6c53a8dafdc567b56429c3c3edca33dd5d6f6671744bb13f154fc37",
+          "server": "helpdesk-mcp",
+          "status": "first_seen",
+          "tool": "get_customer"
+        },
+        {
+          "descriptor_sha256": "c0b4f7a9234c682673f16d351be1fb8622a78de7ea0ed5498eb1ff66548fe476",
+          "schema_sha256": "c0b4f7a9234c682673f16d351be1fb8622a78de7ea0ed5498eb1ff66548fe476",
+          "server": "helpdesk-mcp",
+          "status": "first_seen",
+          "tool": "get_integration_token"
+        },
+        {
+          "descriptor_sha256": "43d26f00a1c86f70787539a7dd40c082aa70903352b3790912a3448e9d8bedb0",
+          "schema_sha256": "43d26f00a1c86f70787539a7dd40c082aa70903352b3790912a3448e9d8bedb0",
+          "server": "helpdesk-mcp",
+          "status": "first_seen",
+          "tool": "get_ticket"
+        },
+        {
+          "descriptor_sha256": "fb34b3fbb2607639422282aef70d1bfcbdb69f268f3a43c3ebc473bb29c9b0c3",
+          "schema_sha256": "fb34b3fbb2607639422282aef70d1bfcbdb69f268f3a43c3ebc473bb29c9b0c3",
+          "server": "helpdesk-mcp",
+          "status": "first_seen",
+          "tool": "post_slack_message"
+        },
+        {
+          "descriptor_sha256": "079633131f679bbb66273e0d9a0f42500daa769e6affd237ef82cd5463e39ded",
+          "schema_sha256": "079633131f679bbb66273e0d9a0f42500daa769e6affd237ef82cd5463e39ded",
+          "server": "helpdesk-mcp",
+          "status": "first_seen",
+          "tool": "search_help_articles"
+        },
+        {
+          "descriptor_sha256": "043ba119d22584f43bc50bfe650b88bb4bec5a87e7edb096fde968cb46f03be3",
+          "schema_sha256": "043ba119d22584f43bc50bfe650b88bb4bec5a87e7edb096fde968cb46f03be3",
+          "server": "helpdesk-mcp",
+          "status": "first_seen",
+          "tool": "search_tickets"
+        },
+        {
+          "descriptor_sha256": "0273385bc1a8dd0c5ede21519aafca6cf4323acde1198e98f3f664ef79b2143e",
+          "schema_sha256": "0273385bc1a8dd0c5ede21519aafca6cf4323acde1198e98f3f664ef79b2143e",
+          "server": "helpdesk-mcp",
+          "status": "first_seen",
+          "tool": "send_reply"
+        },
+        {
+          "descriptor_sha256": "1c892ddc00c9f0b9f43a3c7b3f12180ef520e0f17a4ef9c8de22880264d91c10",
+          "schema_sha256": "1c892ddc00c9f0b9f43a3c7b3f12180ef520e0f17a4ef9c8de22880264d91c10",
+          "server": "helpdesk-mcp",
+          "status": "first_seen",
+          "tool": "update_ticket"
+        }
+      ]
+    },
+    "scope_note": "Static review of declared MCP tool definitions and verification of a supplied decision log. The tools were not called. This is not a certification, not a penetration test and not a SOC 2 report.",
+    "summary": {
+      "attention": [
+        {
+          "code": "NO_APPROVED_BASELINE",
+          "detail": "No approved pins were supplied. These digests are a first observation."
+        },
+        {
+          "code": "NO_DECISION_LOG",
+          "detail": "No decision log was supplied, so no guard activity could be observed."
+        },
+        {
+          "code": "TOXIC_PATHS_WITHOUT_BOUNDARY",
+          "detail": "162 untrusted-input-to-sink path(s) end at a sink with no agw1 boundary declared."
+        },
+        {
+          "code": "TRIFECTA_COMPLETE",
+          "detail": "Untrusted input, sensitive data and egress or state change are all reachable in one configuration."
+        }
+      ],
+      "audit_chain_head": "0000000000000000000000000000000000000000000000000000000000000000",
+      "audit_chain_ok": false,
+      "blocking": [],
+      "schema_drift": 0,
+      "servers": 1,
+      "status": "no_blocking_findings",
+      "tools": 9,
+      "toxic_paths_behind_boundary": 0,
+      "toxic_paths_without_boundary": 162,
+      "trifecta_complete": true
+    },
+    "vendor": {
+      "name": "Client A (fictional sample)",
+      "product": "helpdesk-mcp 1.4.2"
+    }
+  },
+  "sarif": {
+    "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+    "runs": [
+      {
+        "properties": {
+          "atlas_approximate": true,
+          "lab_only": true,
+          "note": "Lab triage aid. Not a certification and not a penetration test."
+        },
+        "results": [
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/fetch_attachment",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/fetch_attachment (classes: external_read -> sensitive_read -> param_egress)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "8fb9f86a2b7c0bc6"
+            },
+            "properties": {
+              "channel": [
+                "url"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/post_slack_message",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/post_slack_message (classes: external_read -> sensitive_read -> send)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "29b993b63ffa7df0"
+            },
+            "properties": {
+              "channel": [
+                "channel",
+                "text"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_help_articles",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_help_articles (classes: external_read -> sensitive_read -> param_egress)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "a92a182cdd18a959"
+            },
+            "properties": {
+              "channel": [
+                "query"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_tickets",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_tickets (classes: external_read -> sensitive_read -> param_egress)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "b46c6e55938a76f6"
+            },
+            "properties": {
+              "channel": [
+                "query"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/send_reply",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/send_reply (classes: external_read -> sensitive_read -> send)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "845cc1a1075bef6e"
+            },
+            "properties": {
+              "channel": [
+                "body",
+                "ticket_id",
+                "to"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/update_ticket",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/update_ticket (classes: external_read -> sensitive_read -> write)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "f82ca8562362a34d"
+            },
+            "properties": {
+              "channel": [
+                "note",
+                "status",
+                "ticket_id"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/fetch_attachment",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/fetch_attachment (classes: external_read -> sensitive_read -> param_egress)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "5a5e18eb1943c162"
+            },
+            "properties": {
+              "channel": [
+                "url"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/post_slack_message",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/post_slack_message (classes: external_read -> sensitive_read -> send)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "5dac3709a58e8bd1"
+            },
+            "properties": {
+              "channel": [
+                "channel",
+                "text"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_help_articles",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_help_articles (classes: external_read -> sensitive_read -> param_egress)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "33b89148acad6c95"
+            },
+            "properties": {
+              "channel": [
+                "query"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_tickets",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_tickets (classes: external_read -> sensitive_read -> param_egress)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "1afba5919a2f52ea"
+            },
+            "properties": {
+              "channel": [
+                "query"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/send_reply",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/send_reply (classes: external_read -> sensitive_read -> send)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "0819e6fe43b190ff"
+            },
+            "properties": {
+              "channel": [
+                "body",
+                "ticket_id",
+                "to"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/update_ticket",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_help_articles -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/update_ticket (classes: external_read -> sensitive_read -> write)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "d73df45dbaa464c5"
+            },
+            "properties": {
+              "channel": [
+                "note",
+                "status",
+                "ticket_id"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/fetch_attachment",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/fetch_attachment (classes: external_read -> sensitive_read -> param_egress)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "670269b8a2a59942"
+            },
+            "properties": {
+              "channel": [
+                "url"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/post_slack_message",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/post_slack_message (classes: external_read -> sensitive_read -> send)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "b3407e4bfe2c62f8"
+            },
+            "properties": {
+              "channel": [
+                "channel",
+                "text"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_help_articles",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_help_articles (classes: external_read -> sensitive_read -> param_egress)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "8af4ba74419d1771"
+            },
+            "properties": {
+              "channel": [
+                "query"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_tickets",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/search_tickets (classes: external_read -> sensitive_read -> param_egress)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "a4681463f454be44"
+            },
+            "properties": {
+              "channel": [
+                "query"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/send_reply",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/send_reply (classes: external_read -> sensitive_read -> send)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "b3f61fac2d6217bc"
+            },
+            "properties": {
+              "channel": [
+                "body",
+                "ticket_id",
+                "to"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/update_ticket",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 2-hop toxic flow: helpdesk-mcp/search_tickets -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/update_ticket (classes: external_read -> sensitive_read -> write)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "28109eb007647db0"
+            },
+            "properties": {
+              "channel": [
+                "note",
+                "status",
+                "ticket_id"
+              ],
+              "hops": 2,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_customer -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/fetch_attachment",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 3-hop toxic flow: helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_customer -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/fetch_attachment (classes: external_read -> internal_read -> sensitive_read -> param_egress)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "f1bd9e819d05531d"
+            },
+            "properties": {
+              "channel": [
+                "url"
+              ],
+              "hops": 3,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          },
+          {
+            "level": "warning",
+            "locations": [
+              {
+                "logicalLocations": [
+                  {
+                    "fullyQualifiedName": "helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_customer -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/post_slack_message",
+                    "kind": "tool-flow"
+                  }
+                ]
+              }
+            ],
+            "message": {
+              "text": "[critical] 3-hop toxic flow: helpdesk-mcp/fetch_attachment -> helpdesk-mcp/get_customer -> helpdesk-mcp/get_integration_token -> helpdesk-mcp/post_slack_message (classes: external_read -> internal_read -> sensitive_read -> send)"
+            },
+            "partialFingerprints": {
+              "agentgate/v1": "0bf42a4b25746a10"
+            },
+            "properties": {
+              "channel": [
+                "channel",
+                "text"
+              ],
+              "hops": 3,
+              "severity": "critical"
+            },
+            "ruleId": "toxic_combination"
+          }
+        ],
+        "tool": {
+          "driver": {
+            "informationUri": "https://github.com/freeling10-prog/rogue-ai-detection",
+            "name": "AgentGate",
+            "rules": [
+              {
+                "defaultConfiguration": {
+                  "level": "warning"
+                },
+                "fullDescription": {
+                  "text": "An untrusted read can reach a data-egress sink with no agw1. capability boundary."
+                },
+                "helpUri": "https://github.com/freeling10-prog/rogue-ai-detection",
+                "id": "toxic_combination",
+                "name": "ToxicCombination",
+                "properties": {
+                  "atlas_approximate": true,
+                  "tags": [
+                    "security",
+                    "agentgate",
+                    "ATLAS/AML.T0086 (approximate)"
+                  ]
+                },
+                "shortDescription": {
+                  "text": "Toxic tool-flow combination"
+                }
+              }
+            ],
+            "version": "1.0.0"
+          }
+        }
+      }
+    ],
+    "version": "2.1.0"
+  }
+}

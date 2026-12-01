@@ -1027,6 +1027,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--baseline", type=Path, help="Approved pins, or a previous attestation to take them from")
     parser.add_argument("--out-dir", type=Path, default=Path("."), help="Directory for the two output files")
     parser.add_argument("--generated-at", help="ISO-8601 time to record (default: now, UTC)")
+    parser.add_argument("--sample", action="store_true",
+                        help="Seal with the published demo key and mark the packet SAMPLE (public examples only)")
     parser.add_argument("--verify", type=Path, metavar="FILE", help="Check an attestation file and exit")
     args = parser.parse_args(argv)
     try:
@@ -1060,12 +1062,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                 lines = args.audit_log.read_text(encoding="utf-8").splitlines()
             except OSError as exc:
                 raise ProofInputError(f"decision log: {exc.strerror or exc}") from None
-        try:
-            key = hmac_key()
-        except RuntimeError as exc:
-            raise ProofInputError(str(exc)) from None
+        if args.sample:
+            # A public example: anyone can recompute this seal, and the packet says so on its face.
+            key = DEMO_KEY
+        else:
+            try:
+                key = hmac_key()
+            except RuntimeError as exc:
+                raise ProofInputError(str(exc)) from None
         generator = VendorRiskProofGenerator(config, audit_log=lines, baseline=baseline, key=key,
-                                             generated_at=args.generated_at)
+                                             generated_at=args.generated_at, sample=args.sample)
         written = generator.write(args.out_dir)
         print(json.dumps({**written, "status": generator.build()["body"]["summary"]["status"]}, indent=2))
         return 0

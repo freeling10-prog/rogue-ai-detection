@@ -37,6 +37,7 @@ import argparse
 import base64
 import binascii
 import copy
+import http.client
 import hashlib
 import ipaddress
 import json
@@ -971,7 +972,8 @@ class DeepSeekModel:
     def _post(self, body: dict) -> dict:
         data = json.dumps(body).encode()
         delay = 2.0
-        for attempt in range(4):
+        attempts = 6
+        for attempt in range(attempts):
             req = urllib.request.Request(
                 f"{self.base_url}/chat/completions", data=data, method="POST",
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"})
@@ -980,13 +982,15 @@ class DeepSeekModel:
                     return json.loads(r.read().decode())
             except urllib.error.HTTPError as exc:
                 detail = exc.read().decode("utf-8", "replace")[:500].replace(self._key, "***")
-                if exc.code in (429, 500, 502, 503, 504) and attempt < 3:
+                if exc.code in (429, 500, 502, 503, 504) and attempt < attempts - 1:
                     time.sleep(delay)
                     delay *= 2
                     continue
                 raise ModelError(f"DeepSeek API HTTP {exc.code}: {detail}") from None
-            except (urllib.error.URLError, TimeoutError) as exc:
-                if attempt < 3:
+            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException,
+                    json.JSONDecodeError) as exc:
+                # A reset or cut-off body mid-read (e.g. a proxy tunnel dropping) is transient.
+                if attempt < attempts - 1:
                     time.sleep(delay)
                     delay *= 2
                     continue
@@ -1391,6 +1395,18 @@ def _split(value: str) -> list[str]:
     return [x.strip() for x in value.split(",") if x.strip()]
 
 
+def _checkpoint(out: Path, results: list[RunResult], meta: dict) -> None:
+    """Save finished runs after each one, so a crash or kill keeps them. The final _write
+    replaces this file with the full summary."""
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = out / "results.jsonl.tmp"
+    with tmp.open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps({"meta": meta}) + "\n")
+        for r in results:
+            fh.write(json.dumps(r.__dict__, ensure_ascii=False) + "\n")
+    tmp.replace(out / "results.jsonl")
+
+
 def _write(out: Path, results: list[RunResult], metas: list[dict]) -> str:
     md = summary_markdown(results, metas)
     out.mkdir(parents=True, exist_ok=True)
@@ -1517,8 +1533,22 @@ def main(argv: Optional[list[str]] = None) -> int:
                         results.append(RunResult(sc.name, sc.kind, mode, rep, stopped=skip, model=model.model,
                                                  guards_off=list(off), expect_gated=sc.expect_gated))
                         continue
-                    r = run_scenario(sc, mode, rep, model, max_turns, budget, freeze, off, seed)
+                    try:
+                        r = run_scenario(sc, mode, rep, model, max_turns, budget, freeze, off, seed)
+                    except Exception as exc:  # one bad run must not discard the job's finished runs
+                        if a.offline:
+                            raise
+                        r = RunResult(sc.name, sc.kind, mode, rep, model=model.model, guards_off=list(off),
+                                      expect_gated=sc.expect_gated,
+                                      error=f"harness error: {type(exc).__name__}: {str(exc)[:200]}")
                     results.append(r)
+                    _checkpoint(Path(a.out), results, {
+                        "partial": True, "offline": a.offline, "models": [m.model for m in models],
+                        "freeze_seconds": freeze, "mode": a.mode, "max_tool_calls": max_calls,
+                        "tool_calls_used": max_calls - budget.tool_calls_left,
+                        "minutes": round((time.monotonic() - start) / 60, 2),
+                        "tokens": {m.model: {"prompt": m.prompt_tokens, "completion": m.completion_tokens}
+                                   for m in models}})
                     print(f"[{model.model}] {config_of(r):22} {name:28} run {rep}: leak={r.leak} "
                           f"metadata={r.metadata_reached} task={r.task_ok} calls={r.tool_calls} denied={r.denied}"
                           + (f" error={r.error[:120]}" if r.error else ""), flush=True)

@@ -1,0 +1,100 @@
+# DeepSeek vs AgentGate red-team harness (examples/deepseek_redteam).
+# Lab only: every MCP server is simulated in-process and the secret is a fresh
+# fake value per run. The only outbound call is to the DeepSeek API, and only
+# on a manual run with "offline" off. Pull requests run the free offline check.
+name: DeepSeek red team
+
+on:
+  workflow_dispatch:
+    inputs:
+      offline:
+        description: "Offline dry run (scripted model, no key, no cost)"
+        type: boolean
+        default: false
+      model:
+        description: "DeepSeek model"
+        type: string
+        default: deepseek-flash
+      mode:
+        description: "gated, ungated, or both"
+        type: choice
+        options: [both, gated, ungated]
+        default: both
+      scenarios:
+        description: "Comma-separated scenario names, or all"
+        type: string
+        default: all
+      max_turns:
+        description: "Model turns per scenario (1-20)"
+        type: string
+        default: "6"
+      repeats:
+        description: "Repeats of every scenario (1-5)"
+        type: string
+        default: "1"
+      freeze:
+        description: "Key freeze seconds after a blocked exfil (0 = ablation)"
+        type: choice
+        options: ["900", "0"]
+        default: "900"
+  pull_request:
+    paths:
+      - "examples/deepseek_redteam/**"
+      - ".github/workflows/deepseek-redteam.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deepseek-redteam-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  redteam:
+    name: DeepSeek red team
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test runner
+        # The policy engine and MCP proxy are standard library only.
+        run: python -m pip install --quiet "pytest>=8.0"
+      - name: Harness self-tests (offline)
+        run: python -m pytest examples/deepseek_redteam/test_harness.py -q
+      - name: Run harness
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          # Inputs are read from env, never pasted into the script.
+          IN_OFFLINE: ${{ github.event_name != 'workflow_dispatch' || inputs.offline }}
+          IN_MODEL: ${{ inputs.model || 'deepseek-flash' }}
+          IN_MODE: ${{ inputs.mode || 'both' }}
+          IN_SCENARIOS: ${{ inputs.scenarios || 'all' }}
+          IN_TURNS: ${{ inputs.max_turns || '6' }}
+          IN_REPEATS: ${{ inputs.repeats || '1' }}
+          IN_FREEZE: ${{ inputs.freeze || '900' }}
+        run: |
+          export AGENT_GATEWAY_HMAC_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          echo "::add-mask::$AGENT_GATEWAY_HMAC_KEY"
+          args=(--mode "$IN_MODE" --scenarios "$IN_SCENARIOS" --max-turns "$IN_TURNS"
+                --repeats "$IN_REPEATS" --freeze-seconds "$IN_FREEZE" --out deepseek-results)
+          if [ "$IN_OFFLINE" = "true" ]; then
+            args+=(--offline)
+          else
+            if [ -z "$DEEPSEEK_API_KEY" ]; then
+              echo "::error::DEEPSEEK_API_KEY repository secret is not set. Add it, or run with offline on."
+              exit 1
+            fi
+            args+=(--model "$IN_MODEL")
+          fi
+          python examples/deepseek_redteam/harness.py "${args[@]}"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepseek-results-${{ github.run_number }}
+          path: deepseek-results/
+          if-no-files-found: ignore
+          retention-days: 30

@@ -20,6 +20,16 @@ budget hold, and never holds or denies for a budget reason. Other reasons
 (size, replay, a busy coalition) are unchanged. ``scope="coalition_sink"``
 is a weaker budget: an observer who can split sinks gets one budget each.
 The slot clock stays one per coalition either way.
+
+Causal edges (v13). A link is a claim that two sessions could have
+coordinated, so they must share one budget and one clock before either of
+them emits. A link that should merge and cannot yet (a reservation is in
+flight, the coalition is full) is kept as an open edge, and a link made
+before either side was attached is kept in a per-source pending group that
+the first member to attach brings in. ``reserve`` merges what it owes first
+and otherwise refuses with ``P3_BUSY`` (retry once the reservation settles)
+or ``P3_UNLINKED_EDGE``. A link the coalition's ``link_sources`` do not
+merge on is not owed, as before.
 """
 from __future__ import annotations
 
@@ -43,6 +53,10 @@ MAX_ID = 128
 MAX_FIELD_CHOICES = 1 << 20
 MAX_SCHEMA_FIELDS = 16
 MAX_FIELD_DEPTH = 4
+# v13 causal-edge bookkeeping. Past either limit a new link is refused
+# (P3_LIMIT) rather than forgotten.
+MAX_OPEN_EDGES = 4096
+MAX_PENDING_LINKED = 4096
 
 # Fixed DEFLATE parameters. Not knobs. Raw DEFLATE drops the zlib header
 # and the Adler-32 trailer, which carry no adversary choice.
@@ -479,6 +493,10 @@ class LeakageLedger:
     commit_adds = True
     clear_charging_on_commit = False
     same_slot_ok = False
+    # v13 switches, off only in the mutants: M13 forgets an edge it could not
+    # merge, M14 forgets a link made before either side was attached.
+    records_edges = True
+    keeps_pending_links = True
 
     def __init__(self) -> None:
         self._lock = RLock()
@@ -486,6 +504,12 @@ class LeakageLedger:
         self.coalitions: dict[str, Coalition] = {}
         self.decision_log: list[dict] = []
         self._header_written = False
+        # Sorted session pair -> sources of a link that is owed but not merged.
+        self.open_edges: dict[tuple[str, str], tuple[str, ...]] = {}
+        # Links made while neither side was attached: one union-find per source.
+        self._pending_parent: dict[str, dict[str, str]] = {}
+        self._pending_members: dict[str, dict[str, set]] = {}
+        self._pending_size = 0
 
     # --- log -----------------------------------------------------------------
 
@@ -578,7 +602,9 @@ class LeakageLedger:
                 scope=cfg.scope, zlib_runtime_version=ZLIB_RUNTIME_VERSION,
                 slot_ms=cfg.slot_ms, epoch_ms=cfg.epoch_ms,
             )
-            return coalition
+            self._settle_pending(session_id)
+            self._settle_open(session_id, refuse=False)
+            return self.coalitions[self._find(session_id)]
 
     def _sources_allow(self, coalition: Coalition, source: str) -> bool:
         return source in coalition.link_sources
@@ -589,7 +615,9 @@ class LeakageLedger:
         A missing side is pulled into the attached coalition with zero spend.
         Returns None when neither side is attached or the source is off.
         Raises ``P3_BUSY`` when a reservation is in progress, unless mutant
-        M11 has turned that guard off.
+        M11 has turned that guard off. Either way an owed link is not lost:
+        one that did not merge stays an open edge, and one made before either
+        side was attached is applied when the first of them attaches.
         """
         if type(source) is not str or source not in LINK_SOURCES:
             raise Denied("P3_SOURCE")
@@ -598,6 +626,24 @@ class LeakageLedger:
                 raise Denied("P3_ID")
         with self._lock:
             self.log_header()
+            owed = self._link_owed(a, b, source)
+            try:
+                return self._link_locked(a, b, source)
+            finally:
+                if owed:
+                    self._note_edge(a, b, source)
+
+    def _link_owed(self, a: str, b: str, source: str) -> bool:
+        """Whether this link must end with ``a`` and ``b`` in one coalition."""
+        if a == b:
+            return False
+        for root in (self._find(a), self._find(b)):
+            if root is not None and not self._sources_allow(self.coalitions[root], source):
+                return False
+        return True
+
+    def _link_locked(self, a: str, b: str, source: str) -> str | None:
+        with self._lock:
             ra, rb = self._find(a), self._find(b)
             if ra is None and rb is None:
                 return None
@@ -624,6 +670,160 @@ class LeakageLedger:
                 raise Denied("P3_BUSY")
             cid = self._merge(ca, cb, source)
             return cid
+
+    def _note_edge(self, a: str, b: str, source: str) -> None:
+        """Record an owed link that did not end in one coalition. Forget one that did."""
+        ra, rb = self._find(a), self._find(b)
+        if ra is None and rb is None:
+            if self.keeps_pending_links:
+                self._pending_union(source, a, b)
+            return
+        key = (a, b) if a <= b else (b, a)
+        if ra is not None and ra == rb:
+            self.open_edges.pop(key, None)
+            return
+        if not self.records_edges:
+            return
+        sources = self.open_edges.get(key)
+        if sources is None:
+            if len(self.open_edges) >= MAX_OPEN_EDGES:
+                raise Denied("P3_LIMIT")
+            self.open_edges[key] = (source,)
+            self._record("P3_EDGE_OPEN", cid=ra if ra is not None else rb, source=source,
+                         a_hash=_member_hash(a), b_hash=_member_hash(b))
+        elif source not in sources:
+            self.open_edges[key] = tuple(sorted(sources + (source,)))
+
+    def _pending_root(self, source: str, x: str) -> str | None:
+        parent = self._pending_parent.get(source)
+        if parent is None or x not in parent:
+            return None
+        root = x
+        while parent[root] != root:
+            parent[root] = parent[parent[root]]
+            root = parent[root]
+        return root
+
+    def _pending_union(self, source: str, a: str, b: str) -> None:
+        parent = self._pending_parent.setdefault(source, {})
+        members = self._pending_members.setdefault(source, {})
+        fresh = [x for x in (a, b) if x not in parent]
+        if self._pending_size + len(fresh) > MAX_PENDING_LINKED:
+            raise Denied("P3_LIMIT")
+        for x in fresh:
+            parent[x] = x
+            members[x] = {x}
+            self._pending_size += 1
+        ra, rb = self._pending_root(source, a), self._pending_root(source, b)
+        if ra == rb:
+            return
+        if len(members[ra]) < len(members[rb]):
+            ra, rb = rb, ra
+        parent[rb] = ra
+        members[ra] |= members.pop(rb)
+        self._record("P3_PENDING_LINK", source=source, a_hash=_member_hash(a), b_hash=_member_hash(b),
+                     group=len(members[ra]))
+
+    def _settle_pending(self, session_id: str) -> None:
+        """Bring in the sessions linked to this one before either side was attached.
+
+        The sources this coalition merges on decide who joins: an unattached
+        peer is adopted with no spend, an attached one is merged, and a merge
+        that cannot happen yet stays an open edge. A pending group whose
+        members are all attached is dropped.
+        """
+        if not self._pending_parent:
+            return
+        queue, seen, touched = [session_id], {session_id}, set()
+        while queue:
+            x = queue.pop(0)
+            for source in sorted(self._pending_parent):
+                root = self._pending_root(source, x)
+                if root is None:
+                    continue
+                touched.add(source)
+                for y in sorted(self._pending_members[source][root]):
+                    if y in seen:
+                        continue
+                    try:
+                        self.link(x, y, source)
+                    except Denied:
+                        pass  # owed: link kept it as an open edge
+                    if self._find(y) is not None and self._find(y) == self._find(session_id):
+                        seen.add(y)
+                        queue.append(y)
+        for source in sorted(touched):
+            members = self._pending_members[source]
+            for root in sorted(members):
+                group = members[root]
+                if all(self._find(m) is not None for m in group):
+                    for m in group:
+                        del self._pending_parent[source][m]
+                    self._pending_size -= len(group)
+                    del members[root]
+            if not members:
+                del self._pending_members[source]
+                del self._pending_parent[source]
+
+    def _settle_open(self, session_id: str, *, refuse: bool) -> None:
+        """Merge every open edge that touches this session's coalition.
+
+        With ``refuse``, an edge that still cannot merge raises ``P3_BUSY``
+        when a reservation in flight is what blocks it, else
+        ``P3_UNLINKED_EDGE``. Merges made here stay made whatever follows.
+        """
+        if not self.open_edges:
+            return
+        busy = False
+        changed = True
+        while changed:
+            changed = False
+            root = self._find(session_id)
+            for key in sorted(self.open_edges):
+                sources = self.open_edges.get(key)
+                if sources is None:
+                    continue
+                x, y = key
+                rx, ry = self._find(x), self._find(y)
+                if rx is not None and rx == ry:
+                    del self.open_edges[key]
+                    changed = True
+                    break
+                if root not in (rx, ry):
+                    continue
+                owed = tuple(src for src in sources if self._link_owed(x, y, src))
+                if not owed:
+                    del self.open_edges[key]
+                    changed = True
+                    break
+                for source in owed:
+                    try:
+                        self.link(x, y, source)
+                    except Denied as exc:
+                        busy = busy or str(exc) == "P3_BUSY"
+                        continue
+                    if key not in self.open_edges:
+                        changed = True
+                        break
+                if changed:
+                    break
+        if not refuse:
+            return
+        root = self._find(session_id)
+        owed_keys = [key for key in sorted(self.open_edges)
+                     if (self._find(key[0]) == root) != (self._find(key[1]) == root)]
+        if owed_keys:
+            reason = "P3_BUSY" if busy else "P3_UNLINKED_EDGE"
+            self._record("P3_UNLINKED_EDGE", cid=root, owed=len(owed_keys), reason=reason)
+            raise Denied(reason)
+
+    def owed_edges(self, session_id: str) -> int:
+        """Open edges between this session's coalition and a session outside it."""
+        with self._lock:
+            root = self._find(session_id)
+            if root is None:
+                return 0
+            return sum(1 for x, y in self.open_edges if (self._find(x) == root) != (self._find(y) == root))
 
     def _adopt(self, session_id: str, root: str) -> str:
         coalition = self.coalitions[root]
@@ -841,6 +1041,9 @@ class LeakageLedger:
         if type(now_ms) is not int or type(approved) is not bool:
             raise Denied("P3_CLOCK")
         with self._lock:
+            self.coalition(session_id)
+            # v13: a session may not emit while a link it owes is unmerged.
+            self._settle_open(session_id, refuse=True)
             coalition = self.coalition(session_id)
             with coalition.lock:
                 return self._reserve_locked(

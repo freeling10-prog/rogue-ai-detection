@@ -7,6 +7,7 @@ is claimed.
 from __future__ import annotations
 
 import base64
+import hashlib
 import itertools
 import json
 
@@ -366,6 +367,38 @@ def test_enumeration_a_subtree_never_spends_past_an_inherited_limit():
                 schedules += 1
     assert schedules == 2 * (27 + 729 + 19683) + 3 * (27 + 729)
     assert admitted > 0
+
+
+_REAL_VERIFY = TokenLedger.verify
+
+
+def _m12_fresh_counters_per_token(self, text):
+    """Mutant M12: a fork that mints budget. Each token gets counters of its own."""
+    verified = _REAL_VERIFY(self, text)
+    tip = verified.tags[-1] if verified.tags else verified.root_tag
+    tags = tuple(hashlib.sha256(f"{tip}:{i}".encode()).hexdigest() for i in range(len(verified.tags)))
+    return T.Verified(verified.token, verified.root_tag, tags)
+
+
+def test_m12_a_fork_that_mints_budget_is_caught(monkeypatch):
+    """v13 M12. Keyed by the chain tag, a derived token draws on the counters it inherited.
+
+    Keyed per token instead, a child or sibling could spend past its parent's
+    limit, and the subtree enumeration above refuses that.
+    """
+    tree = _subtree(2, 8)
+
+    def every_schedule():
+        for length in (1, 2):
+            for schedule in itertools.product(STEPS, repeat=length):
+                _subtree_schedule(tree, schedule)
+
+    every_schedule()
+    monkeypatch.setattr(TokenLedger, "verify", _m12_fresh_counters_per_token)
+    with pytest.raises(AssertionError):
+        every_schedule()
+    monkeypatch.undo()
+    every_schedule()
 
 
 # --- gateway wiring ----------------------------------------------------------

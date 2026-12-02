@@ -579,6 +579,26 @@ class CliTests(unittest.TestCase):
             code, out, _err = self._run("--verify", str(Path(tmp) / "sample_attestation.json"))
             self.assertEqual((code, json.loads(out)["ok"]), (0, True))
 
+    def test_sample_flag_seals_a_configuration_with_the_demo_key(self):
+        # --sample is for public examples: it needs no secret, the packet says SAMPLE on its face,
+        # and its seal checks only against the published demo key.
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, clear=False):
+            os.environ.pop("AGENT_GATEWAY_HMAC_KEY", None)
+            root = Path(tmp)
+            (root / "config.json").write_text(json.dumps(_config()), encoding="utf-8")
+            code, _out, _err = self._run("--config", str(root / "config.json"), "--sample",
+                                         "--generated-at", WHEN, "--out-dir", tmp)
+            self.assertEqual(code, 0)
+            doc = json.loads((root / V.ATTESTATION_NAME).read_text(encoding="utf-8"))
+            self.assertTrue(doc["body"]["sample"])
+            self.assertTrue(V.verify_attestation(doc, key=V.DEMO_KEY)["ok"])
+            self.assertFalse(V.verify_attestation(doc, key=KEY)["ok"])
+            self.assertIn("SAMPLE", (root / V.REPORT_NAME).read_text(encoding="utf-8"))
+            same = V.VendorRiskProofGenerator(_config(), key=V.DEMO_KEY, generated_at=WHEN, sample=True)
+            self.assertEqual((root / V.ATTESTATION_NAME).read_text(encoding="utf-8"), same.to_json())
+            code, out, _err = self._run("--verify", str(root / V.ATTESTATION_NAME))
+            self.assertEqual((code, json.loads(out)["ok"], json.loads(out)["signature_checked"]), (0, True, True))
+
     def test_config_log_and_baseline_from_files(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"AGENT_GATEWAY_HMAC_KEY": KEY.decode()}):
             root = Path(tmp)

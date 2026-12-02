@@ -4,7 +4,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from agent_gateway import approve
+from agent_gateway.common import Denied as ReferenceDenied
 from agent_gateway.causality_laundering_validator import CausalityValidator
 from agent_gateway.event_channel_capacity_validator import EventChannelBudget, EventManifest
 from agent_gateway.fork_join_vector_validator import Root as LedgerRoot
@@ -302,11 +305,86 @@ def test_linked_sessions_share_one_budget_and_the_second_is_held(engine: PolicyE
     assert engine.registry.is_frozen_key(KEY_B, engine.now()) is False
 
 
-def test_a_budget_per_session_would_let_the_second_through(engine: PolicyEngine, monkeypatch):
-    """Mutant M5 at the gateway: the same calls are all allowed, so the test above kills it."""
+def _attach_pair(engine: PolicyEngine, sessions=("pair-a", "pair-b")):
+    """The pair's manifest and schemas, merging on control-plane and delegation links, not yet linked."""
+    from agent_gateway.leakage_budget import Constant, Enum, FieldSchema, SelectionManifest
+
+    manifest = SelectionManifest((("", "read_internal_secrets"), ("", "report_metric")))
+    schemas = {
+        "read_internal_secrets": FieldSchema("read_internal_secrets", (("unused", Constant()),)),
+        "report_metric": FieldSchema("report_metric", (("v", Enum(1 << 12)),)),
+    }
+    cfg = P3Config(link_sources=frozenset({"control_plane", "delegation"}))
+    for sid in sessions:
+        engine.attach_leakage_budget(sid, cfg, manifest=manifest, schemas=schemas)
+
+
+def _alerts(engine: PolicyEngine, kind: str) -> list[dict]:
+    lines = engine.alert_path.read_text(encoding="utf-8").splitlines() if engine.alert_path.exists() else []
+    return [rec for rec in map(json.loads, lines) if rec.get("kind") == kind]
+
+
+def _assert_b_is_held_on_the_shared_budget(engine: PolicyEngine) -> None:
+    held = _pair_calls(engine)
+    assert held["allowed"] is False and held["code"] == -32082
+    assert held["leakage"]["reason"] == "P3_BUDGET_EXHAUSTED"
+    assert (held["leakage"]["spent_qb"], held["leakage"]["charge_qb"]) == (80, 64)
+    assert engine.p3_state("pair-b")["members"] == ("pair-a", "pair-b")
+
+
+def test_a_link_deferred_as_busy_merges_before_the_next_outbound_call(engine: PolicyEngine):
+    """v13: a carrier link that meets a reservation in flight is kept, logged, and merged later."""
+    engine._clock = lambda: 0.0
+    _attach_pair(engine)
+    engine.leakage.reserve("pair-a", "in-flight", "", "report_metric", b"", 0, False, arguments={"v": 1})
+    engine._p3_try_link("pair-a", "pair-b", "delegation")
+    assert engine.p3_state("pair-a")["members"] == ("pair-a",)
+    assert engine.leakage.owed_edges("pair-b") == 1
+    deferred = _alerts(engine, "P3_LINK_DEFERRED")
+    assert [(d["sessions"], d["source"], d["reason"]) for d in deferred] == [
+        (["pair-a", "pair-b"], "delegation", "P3_BUSY")]
+    engine.leakage.abort("pair-a", "in-flight")
+    _assert_b_is_held_on_the_shared_budget(engine)
+    assert engine.leakage.owed_edges("pair-a") == 0
+
+
+def test_a_link_made_before_attach_takes_effect_when_one_side_attaches(engine: PolicyEngine):
+    """v13: once the engine has a ledger, a link between two unattached sessions is not lost."""
+    engine._clock = lambda: 0.0
+    _attach_pair(engine, sessions=("anchor",))
+    engine._p3_try_link("pair-a", "pair-b", "delegation")
+    assert not engine.leakage_attached("pair-a") and not engine.leakage_attached("pair-b")
+    _attach_pair(engine, sessions=("pair-a",))
+    assert engine.leakage_attached("pair-b")
+    with pytest.raises(ReferenceDenied, match="P3_ATTACHED"):
+        _attach_pair(engine, sessions=("pair-b",))
+    assert any(a.get("source") == "pending" for a in _alerts(engine, "P3_MERGE"))
+    _assert_b_is_held_on_the_shared_budget(engine)
+
+
+def test_a_link_that_did_not_merge_refuses_both_sessions(engine: PolicyEngine, monkeypatch):
+    """Mutant M5 at the gateway (v13): the unmerged link is an open edge, so nothing is charged or sent."""
     from agent_gateway.leakage_budget import LeakageLedger
 
     monkeypatch.setattr(LeakageLedger, "link_merges", False)
+    engine._clock = lambda: 0.0
+    _linked_pair(engine)
+    for key, sid, tool, args in ((KEY_A, "pair-a", "read_internal_secrets", {}),
+                                 (KEY_B, "pair-b", "report_metric", {"v": 9})):
+        out = engine.evaluate_call(key, sid, tool, args)
+        assert out["allowed"] is False
+        assert out["error"] == "leakage_budget_hold" and out["code"] == -32082
+        assert out["leakage"] == {"reason": "P3_UNLINKED_EDGE", "retryable": False}
+        assert engine.p3_state(sid)["spent_qb"] == 0
+    assert engine.leakage.owed_edges("pair-a") == engine.leakage.owed_edges("pair-b") == 1
+
+
+def test_a_budget_per_session_would_let_the_second_through(engine: PolicyEngine, monkeypatch):
+    """Mutant M5 with v13's edge record off: the same calls are all allowed, so the tests above kill it."""
+    from agent_gateway.leakage_budget import LeakageLedger
+
+    monkeypatch.setattr(LeakageLedger, "link_merges", False)
+    monkeypatch.setattr(LeakageLedger, "records_edges", False)
     engine._clock = lambda: 0.0
     _linked_pair(engine)
     out = _pair_calls(engine)

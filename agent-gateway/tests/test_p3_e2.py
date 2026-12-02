@@ -298,6 +298,7 @@ def run_sequence(budget, sessions, messages, steps, links=None, link_pair=None):
     pre = None
     charged_sessions: set[str] = set()
     release_slots = []
+    owed_before = 0
     if link_pair is None and len(sessions) > 1:
         link_pair = (sessions[0], sessions[1], "control_plane")
     for kind in steps:
@@ -331,6 +332,7 @@ def run_sequence(budget, sessions, messages, steps, links=None, link_pair=None):
                     ledger.abort(pending[0], pending[1])
             elif kind == "reserve":
                 pre = _view_keys(ledger.state(sessions[0]))
+                owed_before = ledger.owed_edges(sessions[0])
                 payload, arguments = _body(messages[ids[1] % len(messages)])
                 eid = f"e{ids[0]}"
                 ledger.reserve(sessions[0], eid, "s", "t", payload, clock[0], False, arguments=arguments)
@@ -388,7 +390,9 @@ def run_sequence(budget, sessions, messages, steps, links=None, link_pair=None):
             ids[0] += 1
             ids[1] += 1
             pending = None
-            if pre is not None and _view_keys(ledger.state(sessions[0])) != pre:
+            # I2: a refused reserve leaves no trace, except (v13) that links the
+            # coalition already owed were merged first. The model checks that state.
+            if pre is not None and not owed_before and _view_keys(ledger.state(sessions[0])) != pre:
                 return "I2"
         elif kind == "approve":
             ids[0] += 1
@@ -412,6 +416,8 @@ def run_sequence(budget, sessions, messages, steps, links=None, link_pair=None):
         for sid in sessions:
             if _view_keys(ledger.state(sid)) != model.view(sid):
                 return f"model mismatch after {kind}"
+            if ledger.owed_edges(sid) != model.owed(sid):
+                return f"owed-edge mismatch after {kind}"
             state = ledger.state(sid)
             if sid in charged_sessions and not state["charging"]:
                 return "I7"
@@ -744,7 +750,12 @@ def test_mutants_are_caught(monkeypatch):
     assert run_sequence(32, ("a",), ENUM4, ["taint", "reserve", "abort"]) is not None
     monkeypatch.undo()
 
+    # M5 alone no longer leaks (v13): the unmerged link is an open edge, every
+    # reserve by either session is refused, and only the empty transcript is
+    # observable. With the edge record off as well the bound is exceeded.
     monkeypatch.setattr(L.LeakageLedger, "link_merges", False)
+    assert count_transcripts(8, 10, ENUM4, ("a", "b"), links=(("a", "b", "delegation"),)) == 1
+    monkeypatch.setattr(L.LeakageLedger, "records_edges", False)
     with pytest.raises(AssertionError, match="transcript bound exceeded"):
         count_transcripts(8, 10, ENUM4, ("a", "b"), links=(("a", "b", "delegation"),))
     monkeypatch.undo()
@@ -993,6 +1004,289 @@ def test_e2_c_coalition_admission_enumeration():
     check_coalition_enumeration()
 
 
+# --- E2-V13: owed links -------------------------------------------------------
+#
+# A link is a claim that two sessions could have coordinated, so they must share
+# one budget before either emits. v13 closes the two ways a link used to be
+# lost: refused as P3_BUSY while a reservation was in flight, or made before
+# either session was attached. The witnesses are the smallest cases. The
+# enumerations run every schedule of a small alphabet in lockstep with the
+# reference model and check, whenever a reservation is admitted, that every
+# attached session linked to the emitter by an enabled source (before or after
+# attach alike, read from the schedule itself) is in the emitter's coalition.
+# The property is checked by bounded enumeration within these bounds.
+
+V13_SOURCES = frozenset({"delegation"})
+
+
+def _v13_cfg(budget_qb=DEFAULT_BUDGET_QB) -> P3Config:
+    return P3Config(budget_qb=budget_qb, link_sources=V13_SOURCES)
+
+
+def _heavy_emit(ledger, sid, eid, slot):
+    """Reserve and commit one 2**17-choice event. Returns the hold detail, or None if admitted."""
+    try:
+        ledger.reserve(sid, eid, "s", "t", b"", slot * 1000, False, arguments={"v": 0})
+    except L.Hold as hold:
+        return hold.detail
+    ledger.commit(sid, eid)
+    return None
+
+
+def _heavy_attach(ledger, sid):
+    ledger.attach(sid, _v13_cfg(), manifest=_manifest(), schemas={"t": _schema(HEAVY_N)})
+
+
+def check_v13_pending_witness():
+    """Two sessions linked before either is attached share one budget once both are."""
+    ledger = LeakageLedger()
+    assert ledger.link("a", "b", "delegation") is None
+    for sid in ("a", "b"):
+        if not ledger.contains(sid):
+            _heavy_attach(ledger, sid)
+        ledger.mark_charging(sid, 0)
+    assert _heavy_emit(ledger, "a", "ea", 0) is None
+    held = _heavy_emit(ledger, "b", "eb", 1)
+    assert held is not None, "b was admitted on a budget of its own after a pre-attach link"
+    assert held["reason"] == "P3_BUDGET_EXHAUSTED"
+    assert ledger.state("b")["members"] == ("a", "b")
+
+
+def check_v13_busy_witness():
+    """A link refused while a reservation is in flight still merges before the next emit."""
+    ledger = LeakageLedger()
+    for sid in ("a", "b"):
+        _heavy_attach(ledger, sid)
+        ledger.mark_charging(sid, 0)
+    ledger.reserve("a", "ea", "s", "t", b"", 0, False, arguments={"v": 0})
+    try:
+        ledger.link("a", "b", "delegation")
+    except L.Denied as exc:
+        assert str(exc) == "P3_BUSY", str(exc)
+    else:
+        raise AssertionError("a merge went through while a reservation was in flight")
+    ledger.commit("a", "ea")
+    held = _heavy_emit(ledger, "b", "eb", 1)
+    assert held is not None, "b was admitted on a budget of its own after a deferred link"
+    assert held["reason"] == "P3_BUDGET_EXHAUSTED"
+    assert ledger.state("b")["members"] == ("a", "b")
+
+
+def test_e2_v13_a_link_made_before_attach_is_honoured_at_attach():
+    check_v13_pending_witness()
+    ledger = LeakageLedger()
+    ledger.link("a", "b", "delegation")
+    _heavy_attach(ledger, "a")
+    with pytest.raises(L.Denied, match="P3_ATTACHED"):
+        _heavy_attach(ledger, "b")  # b was brought in by a's attach; a second coalition fails closed
+
+
+def test_e2_v13_a_link_refused_as_busy_is_merged_before_the_next_emit():
+    check_v13_busy_witness()
+    ledger = LeakageLedger()
+    for sid in ("a", "b"):
+        _heavy_attach(ledger, sid)
+        ledger.mark_charging(sid, 0)
+    ledger.reserve("a", "ea", "s", "t", b"", 0, False, arguments={"v": 0})
+    with pytest.raises(L.Denied, match="P3_BUSY"):
+        ledger.link("a", "b", "delegation")
+    assert ledger.owed_edges("a") == ledger.owed_edges("b") == 1
+    # While a's reservation is in flight, b may not emit on its own budget either.
+    with pytest.raises(L.Denied, match="P3_BUSY"):
+        ledger.reserve("b", "eb", "s", "t", b"", 1000, False, arguments={"v": 0})
+    ledger.commit("a", "ea")
+    assert _heavy_emit(ledger, "b", "eb2", 1) is not None
+    assert ledger.owed_edges("a") == 0
+
+
+def test_e2_v13_a_link_on_a_source_the_coalition_does_not_merge_on_is_not_owed():
+    ledger = LeakageLedger()
+    for sid in ("a", "b"):
+        _heavy_attach(ledger, sid)
+    assert ledger.link("a", "b", "collusion") == "a"
+    assert ledger.owed_edges("a") == 0 and ledger.state("b")["members"] == ("b",)
+    ledger.link("c", "d", "collusion")  # before attach: not merged on, so not brought in
+    _heavy_attach(ledger, "c")
+    _heavy_attach(ledger, "d")
+    assert ledger.state("c")["members"] == ("c",) and ledger.owed_edges("c") == 0
+
+
+@pytest.mark.parametrize("name, outcome", [
+    ("M5", "refused"), ("M5-link-path-only", "refused"), ("M5-adopt-path-only", "healed"),
+])
+def test_e2_v13_the_edge_record_refuses_or_heals_every_m5_variant(name, outcome, monkeypatch):
+    """With the edge record on, a merge bug cannot become a second budget."""
+    patches = {"M5": _M5_LINK + _M5_ADOPT, "M5-link-path-only": _M5_LINK, "M5-adopt-path-only": _M5_ADOPT}[name]
+    for target, attribute, value in patches:
+        monkeypatch.setattr(target, attribute, value)
+    if outcome == "refused":
+        with pytest.raises(L.Denied, match="P3_UNLINKED_EDGE"):
+            check_coalition_witness()
+    else:
+        check_coalition_witness()  # the next reserve merged what the adopt path left apart
+
+
+def _closure(x, links):
+    """Sessions joined to ``x`` by links on an enabled source, in schedule order or not."""
+    seen, frontier = {x}, [x]
+    while frontier:
+        y = frontier.pop()
+        for a, b, source in links:
+            if source in V13_SOURCES and y in (a, b):
+                z = b if a == y else a
+                if z not in seen:
+                    seen.add(z)
+                    frontier.append(z)
+    return seen
+
+
+def run_v13_schedule(sessions, attached, actions, budget_qb=40, *, lockstep=True):
+    """One schedule, ledger and model in lockstep. Returns (error or None, counts).
+
+    Actions: ("attach", x), ("link", x, y, source), ("emit", x) reserves and
+    commits, ("hold", x) reserves and leaves the event in flight, ("release",
+    x) commits it. The clock moves one slot per action. With ``lockstep``
+    off only the ledger runs and only the property is checked: that is how
+    the mutants below are shown to break the property itself, not merely to
+    disagree with the model.
+    """
+    ledger, model = LeakageLedger(), Model()
+    manifest, schema, cfg = _manifest(), _schema(4), _v13_cfg(budget_qb)
+    counts = {"admitted": 0, "held": 0, "busy": 0, "attach_refused": 0, "merged_in_reserve": 0}
+    links, held_open, ids = [], {}, [0]
+
+    def both(call_ledger, call_model):
+        out = []
+        for call in (call_ledger, call_model) if lockstep else (call_ledger,):
+            try:
+                call()
+                out.append(None)
+            except (L.Denied, L.Hold) as exc:
+                out.append(_reason(exc))
+        return out if lockstep else out * 2
+
+    def attach(x):
+        def on_ledger():
+            ledger.attach(x, cfg, manifest=manifest, schemas={"t": schema})
+            ledger.mark_charging(x, 0)
+
+        def on_model():
+            model.attach(x, budget_qb, manifest=manifest.eligible, schema=schema, links=cfg.link_sources)
+            model.mark(x, 0)
+        return both(on_ledger, on_model)
+
+    for sid in attached:
+        attach(sid)
+    for slot, action in enumerate(actions, start=1):
+        kind, x = action[0], action[1]
+        if kind == "attach":
+            errs = attach(x)
+            counts["attach_refused"] += errs[0] is not None
+        elif kind == "link":
+            links.append(action[1:])
+            errs = both(lambda: ledger.link(*action[1:]), lambda: model.link(*action[1:]))
+        elif kind in ("emit", "hold"):
+            eid = f"e{ids[0]}"
+            ids[0] += 1
+            members = len(ledger.state(x)["members"]) if ledger.contains(x) else 0
+            errs = both(lambda: ledger.reserve(x, eid, "s", "t", b"", slot * 1000, False, arguments={"v": 0}),
+                        lambda: model.reserve(x, eid, "s", "t", b"", slot * 1000, False, arguments={"v": 0}))
+            if ledger.contains(x) and len(ledger.state(x)["members"]) > members:
+                counts["merged_in_reserve"] += 1
+            if errs == [None, None]:
+                counts["admitted"] += 1
+                cid = ledger.coalition(x).cid
+                for y in sorted(_closure(x, links)):
+                    if ledger.contains(y) and ledger.coalition(y).cid != cid:
+                        return f"V13: {x} admitted while linked to {y} in another coalition", counts
+                if kind == "emit":
+                    errs = both(lambda: ledger.commit(x, eid), lambda: model.commit(x, eid))
+                    committed = errs == [None, None]
+                else:
+                    held_open[x] = eid
+                    committed = False
+            else:
+                committed = False
+                if (errs[0] or "").startswith("Hold:"):
+                    counts["held"] += 1
+                elif errs[0] == "Denied:P3_BUSY":
+                    counts["busy"] += 1
+        elif kind == "release":
+            if x not in held_open:
+                continue
+            eid = held_open.pop(x)
+            errs = both(lambda: ledger.commit(x, eid), lambda: model.commit(x, eid))
+            committed = errs == [None, None]
+        if errs[0] != errs[1]:
+            return f"{action}: ledger {errs[0]} model {errs[1]}", counts
+        if kind in ("emit", "release") and committed:
+            state = ledger.state(x)
+            if state["spent_qb"] > state["budget_qb"]:
+                return f"I1: a commit by {x} took spend to {state['spent_qb']} > {state['budget_qb']}", counts
+        if not lockstep:
+            continue
+        for sid in sessions:
+            if ledger.contains(sid) != (model._root(sid) is not None):
+                return f"attachment mismatch for {sid} after {action}", counts
+            if ledger.contains(sid):
+                if _view_keys(ledger.state(sid)) != model.view(sid):
+                    return f"model mismatch for {sid} after {action}", counts
+                if ledger.owed_edges(sid) != model.owed(sid):
+                    return f"owed-edge mismatch for {sid} after {action}", counts
+    return None, counts
+
+
+# Pre-attach links: nobody starts attached; "collusion" is a source no coalition merges on.
+V13_PENDING = (("a", "b", "c"), (), (
+    ("link", "a", "b", "delegation"), ("link", "b", "c", "delegation"), ("link", "a", "c", "collusion"),
+    ("attach", "a"), ("attach", "b"), ("attach", "c"), ("emit", "a"), ("emit", "c"),
+))
+# Links racing a reservation in flight: a and b start attached, c does not.
+V13_BUSY = (("a", "b", "c"), ("a", "b"), (
+    ("hold", "a"), ("release", "a"), ("link", "a", "b", "delegation"), ("link", "b", "c", "delegation"),
+    ("emit", "a"), ("emit", "b"), ("emit", "c"),
+))
+V13_FAMILIES = {"pending": V13_PENDING, "busy": V13_BUSY}
+V13_DEPTH = {"pending": 5, "busy": 5}
+# Filled from the enumeration: every schedule of 1..5 actions over each alphabet.
+V13_PINS = {
+    "pending": {"schedules": 37448, "admitted": 10592, "held": 1224, "busy": 0, "attach_refused": 18496,
+                "merged_in_reserve": 0},
+    "busy": {"schedules": 19607, "admitted": 27065, "held": 10906, "busy": 5908, "attach_refused": 0,
+             "merged_in_reserve": 85},
+}
+
+
+def enumerate_v13(family, depth, *, lockstep=True):
+    sessions, attached, alphabet = family
+    totals = {"schedules": 0, "admitted": 0, "held": 0, "busy": 0, "attach_refused": 0, "merged_in_reserve": 0}
+    for length in range(1, depth + 1):
+        for actions in itertools.product(alphabet, repeat=length):
+            err, counts = run_v13_schedule(sessions, attached, actions, lockstep=lockstep)
+            if err:
+                raise AssertionError(f"{actions}: {err}")
+            totals["schedules"] += 1
+            for key, value in counts.items():
+                totals[key] += value
+    return totals
+
+
+@pytest.mark.parametrize("name", ["pending", "busy"])
+def test_e2_v13_enumeration_in_lockstep_with_the_model(name):
+    assert enumerate_v13(V13_FAMILIES[name], V13_DEPTH[name]) == V13_PINS[name]
+
+
+def _check_v13_property(name, depth=4):
+    """Ledger only, property only: raises AssertionError on the first schedule that breaks it."""
+    enumerate_v13(V13_FAMILIES[name], depth, lockstep=False)
+
+
+def test_e2_v13_m5_alone_cannot_break_the_property(monkeypatch):
+    """A merge bug with the edge record on is refused: the property holds over the busy family."""
+    monkeypatch.setattr(L.LeakageLedger, "link_merges", False)
+    _check_v13_property("busy", V13_DEPTH["busy"])
+
+
 # --- Mutants, one at a time --------------------------------------------------
 #
 # Each row is (patches, check). ``check`` raises AssertionError when its
@@ -1100,31 +1394,42 @@ def _check_m11():
 _LEDGER = L.LeakageLedger
 _M5_LINK = ((_LEDGER, "link_merges", False),)
 _M5_ADOPT = ((_LEDGER, "_adopt", _m5_separate_adopt),)
+# v13 keeps an owed link it could not merge as an open edge, which on its own
+# refuses or heals every M5 variant. The M5 rows switch that record off so the
+# check is shown to see the merge bug itself; the edge record is tested below.
+_EDGES_OFF = ((_LEDGER, "records_edges", False),)
 MUTANTS = {
     "M1": (((L, "CONTINUATION_QB", 0),), _check_k7),
     "M2": (((L, "length_header_bits", lambda length: 0),), test_k3_length_header_covers_the_identity_code),
     "M3": (((L, "gamma_bits", lambda x: x.bit_length() - 1),), test_k1_gamma_kraft_and_oracle),
     "M4": (((_LEDGER, "_abort_effect", _m4_refund),), _check_m4_abort),
-    "M5": (_M5_LINK + _M5_ADOPT, check_coalition_witness),
+    "M5": (_M5_LINK + _M5_ADOPT + _EDGES_OFF, check_coalition_witness),
     "M6": (((_LEDGER, "_combine_spent", _m6_take_max),), _check_m6),
     "M7": (((_LEDGER, "recompute_on_commit", False),), _check_m7),
     "M8": (((_LEDGER, "same_slot_ok", True),), _check_m8),
     "M9": (((_LEDGER, "_approval_effect", _m9_reset_budget),), _check_m9),
     "M10": (((_LEDGER, "clear_charging_on_commit", True),), _check_m10),
     "M11": (((_LEDGER, "merge_blocks_on_pending", False),), _check_m11),
+    # M12, a fork that mints budget, is a capability-token mutant: test_capability_token.py.
+    "M13": (_EDGES_OFF, lambda: check_v13_busy_witness()),
+    "M14": (((_LEDGER, "keeps_pending_links", False),), lambda: check_v13_pending_witness()),
 }
 # The same mutants against a second check, and the halves of M4 and M5 alone.
 MUTANT_VARIANTS = {
     "M4-commit-does-not-add": (((_LEDGER, "commit_adds", False),), _check_m4_commit),
-    "M5-enumeration": (_M5_LINK + _M5_ADOPT, check_coalition_enumeration),
-    "M5-transcript-bound": (_M5_LINK, _check_m5_transcript_bound),
-    "M5-link-path-only": (_M5_LINK, check_coalition_witness),
-    "M5-adopt-path-only": (_M5_ADOPT, check_coalition_witness),
+    "M5-enumeration": (_M5_LINK + _M5_ADOPT + _EDGES_OFF, check_coalition_enumeration),
+    "M5-transcript-bound": (_M5_LINK + _EDGES_OFF, _check_m5_transcript_bound),
+    "M5-link-path-only": (_M5_LINK + _EDGES_OFF, check_coalition_witness),
+    "M5-adopt-path-only": (_M5_ADOPT + _EDGES_OFF, check_coalition_witness),
+    # The v13 property, checked on the ledger alone, breaks under each of these.
+    "M5-v13-property": (_M5_LINK + _EDGES_OFF, lambda: _check_v13_property("busy")),
+    "M13-v13-property": (_EDGES_OFF, lambda: _check_v13_property("busy")),
+    "M14-v13-property": (((_LEDGER, "keeps_pending_links", False),), lambda: _check_v13_property("pending")),
 }
 
 
-def test_the_mutant_table_is_m1_to_m11():
-    assert list(MUTANTS) == [f"M{i}" for i in range(1, 12)]
+def test_the_mutant_table_is_m1_to_m14():
+    assert list(MUTANTS) == [f"M{i}" for i in range(1, 15) if i != 12]
 
 
 @pytest.mark.parametrize("name", [*MUTANTS, *MUTANT_VARIANTS])
@@ -1154,13 +1459,18 @@ def test_each_mutant_fails_its_check_and_the_real_ledger_passes(name, monkeypatc
 # the same soundness assertion on the real ledger and on the M5 ledger and
 # prove the leak on the counts, not on an aborted search.
 
-@pytest.mark.parametrize("merging", [True, False], ids=["baseline-merged", "M5-unmerged"])
-def test_e2_m5_soundness_assertion_on_both_ledgers(merging, monkeypatch):
-    if not merging:
-        monkeypatch.setattr(L.LeakageLedger, "link_merges", False)
-    paths, distinct = enumerate_observables(**M5_CASE)
-    assert paths == distinct, "one observation clock keeps the enumeration injective on observables"
-    assert _observables_sound(paths, distinct, 8) is merging, (paths, distinct, _transcript_bound(8))
+@pytest.mark.parametrize("patches, sound, distinct", [
+    ((), True, 25),
+    (_M5_LINK, True, 1),
+    (_M5_LINK + _EDGES_OFF, False, 1401),
+], ids=["baseline-merged", "M5-refused-by-the-edge-record", "M5-with-the-edge-record-off"])
+def test_e2_m5_soundness_assertion_on_three_ledgers(patches, sound, distinct, monkeypatch):
+    """The same assertion on the real ledger, on M5 (refused), and on M5 with v13's record off (leaks)."""
+    for target, attribute, value in patches:
+        monkeypatch.setattr(target, attribute, value)
+    paths, seen = enumerate_observables(**M5_CASE)
+    assert paths == seen, "one observation clock keeps the enumeration injective on observables"
+    assert (_observables_sound(paths, seen, 8), seen) == (sound, distinct), (paths, seen, _transcript_bound(8))
 
 
 def test_e2_m5_unmerged_sessions_emit_more_distinct_observables(monkeypatch):
@@ -1168,13 +1478,15 @@ def test_e2_m5_unmerged_sessions_emit_more_distinct_observables(monkeypatch):
 
     Together they emit more distinct observable transcripts than one
     coalition of budget B may: 1,401 against a bound of 512 at B=8 on this
-    ledger, where the merged coalition emits the pinned 25.
+    ledger, where the merged coalition emits the pinned 25. Since v13 that
+    takes the edge record switched off as well; with it on they emit nothing.
     """
     bound = _transcript_bound(8)
     base_paths, base_distinct = enumerate_observables(**M5_CASE)
     assert base_paths == base_distinct == PINS["P4"]["delegation"][8]
     assert base_distinct <= bound
     monkeypatch.setattr(L.LeakageLedger, "link_merges", False)
+    monkeypatch.setattr(L.LeakageLedger, "records_edges", False)
     mutant_paths, mutant_distinct = enumerate_observables(**M5_CASE)
     monkeypatch.undo()
     assert mutant_paths == mutant_distinct

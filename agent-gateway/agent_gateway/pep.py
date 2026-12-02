@@ -1983,6 +1983,9 @@ class PolicyEngine:
             raise TypeError("cfg must be a P3Config")
         coalition = self.leakage.attach(session_id, cfg, zdict=zdict, manifest=manifest,
                                         schemas=schemas)
+        if len(coalition.members) > 1:
+            # v13: links made before this session was attached took effect now.
+            self._alert("P3_MERGE", {"cid": coalition.cid, "source": "pending", "members": len(coalition.members)})
         sess = self.sessions.get(session_id)
         if sess is not None:
             self._p3_autolink_session(sess)
@@ -1990,7 +1993,12 @@ class PolicyEngine:
         return coalition
 
     def p3_link(self, session_a: str, session_b: str, source: str = "control_plane") -> str:
-        """Link two sessions. Returns the coalition id."""
+        """Link two sessions. Returns the coalition id.
+
+        When neither session is attached there is no coalition yet and this
+        raises ``P3_UNKNOWN_SESSION``, but the ledger keeps the link: it takes
+        effect when the first of the two is attached.
+        """
         if self.leakage is None:
             raise ReferenceDenied("P3_UNKNOWN_SESSION")
         cid = self.leakage.link(session_a, session_b, source)
@@ -2086,6 +2094,10 @@ class PolicyEngine:
             merged = self.leakage.link(session_a, session_b, source)
         except ReferenceDenied as exc:
             if str(exc) == "P3_BUSY":
+                # v13: the ledger keeps this link as an open edge and merges it
+                # before either session's next outbound event, or refuses that event.
+                self._alert("P3_LINK_DEFERRED", {"sessions": [session_a, session_b], "source": source,
+                                                 "reason": "P3_BUSY"})
                 return
             raise
         if merged is None or len(self.leakage.decision_log) == before:

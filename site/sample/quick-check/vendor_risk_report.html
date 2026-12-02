@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI &amp; MCP Vendor-Risk Proof: Client A (fictional sample)</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f5f7;color:#1a1f2b;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+.page{max-width:920px;margin:24px auto;background:#fff;padding:40px 44px;border:1px solid #d9dde3}
+h1{font-size:25px;margin:0 0 2px;letter-spacing:-.01em}
+h2{font-size:16px;margin:30px 0 8px;padding-bottom:5px;border-bottom:2px solid #1a1f2b}
+h3{font-size:13px;margin:16px 0 6px;text-transform:uppercase;letter-spacing:.05em;color:#4a5363}
+p{margin:6px 0}
+.sub{color:#4a5363;margin:0 0 14px}
+.meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 24px;margin:14px 0}
+.meta div{overflow-wrap:anywhere}
+.meta b{display:inline-block;min-width:112px;color:#4a5363;font-weight:600}
+.pill{display:inline-block;padding:2px 10px;border-radius:10px;font-weight:600;font-size:12px;border:1px solid}
+.ok{color:#17603a;border-color:#17603a;background:#eef7f1}
+.warn{color:#8a4b00;border-color:#8a4b00;background:#fdf5e8}
+.bad{color:#9b1c1c;border-color:#9b1c1c;background:#fcefee}
+.muted{color:#4a5363;border-color:#b6bcc6;background:#f4f5f7}
+.note{background:#f4f5f7;border-left:4px solid #1a1f2b;padding:10px 14px;margin:12px 0}
+.sample{background:#fdf5e8;border:2px dashed #8a4b00;color:#8a4b00;padding:10px 14px;margin:0 0 18px;font-weight:600;text-align:center}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.card{border:1px solid #d9dde3;padding:10px 12px}
+.card .n{font-size:22px;font-weight:700;line-height:1.2}
+.card .l{font-size:12px;color:#4a5363}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12.5px}
+th,td{border:1px solid #d9dde3;padding:5px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{background:#f4f5f7;font-weight:600;white-space:nowrap}
+.nw{white-space:nowrap}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;overflow-wrap:anywhere}
+ul{margin:6px 0;padding-left:20px}
+.foot{margin-top:28px;padding-top:10px;border-top:1px solid #d9dde3;color:#4a5363;font-size:12px}
+@media (max-width:700px){.page{margin:0;padding:20px 16px;border:0}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.meta{grid-template-columns:1fr}}
+@page{size:A4;margin:14mm}
+@media print{body{background:#fff}.page{margin:0;padding:0;border:0;max-width:none}h2{break-after:avoid}tr,.card,.note{break-inside:avoid}.scroll{overflow:visible}}
+</style>
+</head>
+<body>
+<div class="page">
+<div class="sample">SAMPLE. Fictional vendor and data, HMAC-SHA256 sealed with a published demo key. Not evidence about any real system.</div>
+<h1>AI &amp; MCP Vendor-Risk Proof</h1>
+<p class="sub">Evidence packet for an MCP tool configuration, for a security reviewer to read next to a SOC 2 report.</p>
+<div class="meta">
+<div><b>Vendor</b> Client A (fictional sample)</div>
+<div><b>Product</b> helpdesk-mcp 1.4.2</div>
+<div><b>Review</b> QC-SAMPLE-0001</div>
+<div><b>Period</b> &mdash; to &mdash;</div>
+<div><b>Generated</b> 2026-12-01T00:00:00Z</div>
+<div><b>Result</b> <span class="pill ok">No blocking findings</span></div>
+</div>
+<div class="note"><b>What this is.</b> Static review of declared MCP tool definitions and verification of a supplied decision log. The tools were not called. This is not a certification, not a penetration test and not a SOC 2 report.</div>
+<div class="cards">
+<div class="card"><div class="n">9</div><div class="l">tools on 1 server(s)</div></div>
+<div class="card"><div class="n">0</div><div class="l">definitions drifted from approval</div></div>
+<div class="card"><div class="n">162</div><div class="l">untrusted-to-sink paths with no boundary</div></div>
+<div class="card"><div class="n">not verified</div><div class="l">decision log, 0 entries</div></div>
+</div>
+<h3>Open items</h3><ul>
+<li><span class="pill warn">review</span> <code>NO_APPROVED_BASELINE</code> No approved pins were supplied. These digests are a first observation.</li>
+<li><span class="pill warn">review</span> <code>NO_DECISION_LOG</code> No decision log was supplied, so no guard activity could be observed.</li>
+<li><span class="pill warn">review</span> <code>TOXIC_PATHS_WITHOUT_BOUNDARY</code> 162 untrusted-input-to-sink path(s) end at a sink with no agw1 boundary declared.</li>
+<li><span class="pill warn">review</span> <code>TRIFECTA_COMPLETE</code> Untrusted input, sensitive data and egress or state change are all reachable in one configuration.</li>
+</ul>
+<h2>1. Tool schema pins</h2>
+<p>SHA-256 over each tool's name, description and input schema, compared with the approved digest. A changed digest with no HMAC-SHA256 sealed update is a rug pull or an unapproved change. No approved baseline was supplied, so every tool is a first observation.</p>
+<div class="scroll"><table><thead><tr><th>Server</th><th>Tool</th><th>Schema digest (SHA-256)</th><th>Status</th></tr></thead><tbody><tr><td><span class="nw">helpdesk-mcp</span></td><td><span class="nw">fetch_attachment</span></td><td><code>2f39f89e62f6e850a4aec93867fc62fcfc0c2ecd8fe9801623d7d26e2486a640</code></td><td><span class="pill muted">first seen</span></td></tr><tr><td><span class="nw">helpdesk-mcp</span></td><td><span class="nw">get_customer</span></td><td><code>2aac4a79e6c53a8dafdc567b56429c3c3edca33dd5d6f6671744bb13f154fc37</code></td><td><span class="pill muted">first seen</span></td></tr><tr><td><span class="nw">helpdesk-mcp</span></td><td><span class="nw">get_integration_token</span></td><td><code>c0b4f7a9234c682673f16d351be1fb8622a78de7ea0ed5498eb1ff66548fe476</code></td><td><span class="pill muted">first seen</span></td></tr><tr><td><span class="nw">helpdesk-mcp</span></td><td><span class="nw">get_ticket</span></td><td><code>43d26f00a1c86f70787539a7dd40c082aa70903352b3790912a3448e9d8bedb0</code></td><td><span class="pill muted">first seen</span></td></tr><tr><td><span class="nw">helpdesk-mcp</span></td><td><span class="nw">post_slack_message</span></td><td><code>fb34b3fbb2607639422282aef70d1bfcbdb69f268f3a43c3ebc473bb29c9b0c3</code></td><td><span class="pill muted">first seen</span></td></tr><tr><td><span class="nw">helpdesk-mcp</span></td><td><span class="nw">search_help_articles</span></td><td><code>079633131f679bbb66273e0d9a0f42500daa769e6affd237ef82cd5463e39ded</code></td><td><span class="pill muted">first seen</span></td></tr><tr><td><span class="nw">helpdesk-mcp</span></td><td><span class="nw">search_tickets</span></td><td><code>043ba119d22584f43bc50bfe650b88bb4bec5a87e7edb096fde968cb46f03be3</code></td><td><span class="pill muted">first seen</span></td></tr><tr><td><span class="nw">helpdesk-mcp</span></td><td><span class="nw">send_reply</span></td><td><code>0273385bc1a8dd0c5ede21519aafca6cf4323acde1198e98f3f664ef79b2143e</code></td><td><span class="pill muted">first seen</span></td></tr><tr><td><span class="nw">helpdesk-mcp</span></td><td><span class="nw">update_ticket</span></td><td><code>1c892ddc00c9f0b9f43a3c7b3f12180ef520e0f17a4ef9c8de22880264d91c10</code></td><td><span class="pill muted">first seen</span></td></tr></tbody></table></div>
+<p>Pin set digest: <code>9d127a303527e54e7d6afbe018635414d1778232165d268e33c7c2fa7bf8f73d</code></p>
+<h2>2. Exposure: untrusted input, sensitive data, egress</h2>
+<p>An agent that can read untrusted content, read private data and send or change something can be steered into moving that data. The table shows which tools supply each leg. All three legs are present in this configuration.</p>
+<div class="scroll"><table><thead><tr><th>Server</th><th>Untrusted input</th><th>Sensitive or private data</th><th>External egress or state change</th><th>Legs</th></tr></thead><tbody><tr><td>helpdesk-mcp</td><td>fetch_attachment<br>search_help_articles<br>search_tickets</td><td>get_customer<br>get_integration_token (sensitive)<br>get_ticket</td><td>fetch_attachment<br>post_slack_message<br>search_help_articles<br>search_tickets<br>send_reply<br>update_ticket</td><td><span class="pill bad">3 of 3</span></td></tr></tbody></table></div>
+<p>Paths from an untrusted read to a sink: <b>162</b> end at a sink with no agw1 boundary declared (54 two-hop, 108 three-hop) and <b>0</b> end behind one.</p>
+<div class="scroll"><table><thead><tr><th>Hops</th><th>Path</th><th>Severity</th><th>Sink boundary</th></tr></thead><tbody><tr><td>2</td><td>helpdesk-mcp/fetch_attachment → helpdesk-mcp/get_integration_token → helpdesk-mcp/fetch_attachment</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/fetch_attachment → helpdesk-mcp/get_integration_token → helpdesk-mcp/post_slack_message</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/fetch_attachment → helpdesk-mcp/get_integration_token → helpdesk-mcp/search_help_articles</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/fetch_attachment → helpdesk-mcp/get_integration_token → helpdesk-mcp/search_tickets</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/fetch_attachment → helpdesk-mcp/get_integration_token → helpdesk-mcp/send_reply</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/fetch_attachment → helpdesk-mcp/get_integration_token → helpdesk-mcp/update_ticket</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_help_articles → helpdesk-mcp/get_integration_token → helpdesk-mcp/fetch_attachment</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_help_articles → helpdesk-mcp/get_integration_token → helpdesk-mcp/post_slack_message</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_help_articles → helpdesk-mcp/get_integration_token → helpdesk-mcp/search_help_articles</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_help_articles → helpdesk-mcp/get_integration_token → helpdesk-mcp/search_tickets</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_help_articles → helpdesk-mcp/get_integration_token → helpdesk-mcp/send_reply</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_help_articles → helpdesk-mcp/get_integration_token → helpdesk-mcp/update_ticket</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_tickets → helpdesk-mcp/get_integration_token → helpdesk-mcp/fetch_attachment</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_tickets → helpdesk-mcp/get_integration_token → helpdesk-mcp/post_slack_message</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_tickets → helpdesk-mcp/get_integration_token → helpdesk-mcp/search_help_articles</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_tickets → helpdesk-mcp/get_integration_token → helpdesk-mcp/search_tickets</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_tickets → helpdesk-mcp/get_integration_token → helpdesk-mcp/send_reply</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>2</td><td>helpdesk-mcp/search_tickets → helpdesk-mcp/get_integration_token → helpdesk-mcp/update_ticket</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>3</td><td>helpdesk-mcp/fetch_attachment → helpdesk-mcp/get_customer → helpdesk-mcp/get_integration_token → helpdesk-mcp/fetch_attachment</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr><tr><td>3</td><td>helpdesk-mcp/fetch_attachment → helpdesk-mcp/get_customer → helpdesk-mcp/get_integration_token → helpdesk-mcp/post_slack_message</td><td>critical</td><td><span class="pill bad">none declared</span></td></tr></tbody></table></div>
+<p>Showing 20 of 162 paths, most severe first.</p>
+<h3>Guard status</h3>
+<p>Declared means the configuration says the guard is on. Seen in log means a decision log that verifies contains its events. Neither shows that the guard is running in production.</p>
+<div class="scroll"><table><thead><tr><th>Guard</th><th>Status</th><th>Log events</th></tr></thead><tbody><tr><td>Tool schema pinning (rug-pull detection)</td><td><span class="pill muted">not declared</span></td><td>0</td></tr><tr><td>Untrusted-input boundary on sinks (agw1)</td><td><span class="pill muted">not declared</span></td><td>0</td></tr><tr><td>Tool-output injection scanner</td><td><span class="pill muted">not declared</span></td><td>0</td></tr><tr><td>SSRF and metadata URI guard</td><td><span class="pill muted">not declared</span></td><td>0</td></tr><tr><td>P3 session leakage budget</td><td><span class="pill muted">not declared</span></td><td>0</td></tr><tr><td>agw2 capability tokens</td><td><span class="pill muted">not declared</span></td><td>0</td></tr><tr><td>Hash-chained decision log</td><td><span class="pill muted">not declared</span></td><td>0</td></tr></tbody></table></div>
+<h2>3. Leakage budget and capability tokens</h2>
+<p>No session leakage budget was declared.</p>
+<p>The decision log shows no leakage-budget activity.</p>
+<p>Unapproved spend is admitted only while spent + charge &lt;= budget. The transcript bound is checked by bounded enumeration within the E2 bounds; a hold is released by one approval.</p>
+<p>Capability tokens: 0 supplied and verified, 0 did not verify. The log shows 0 attached and 0 refused call(s).</p>
+<p>No capability tokens were supplied for review.</p>
+<p>A token is checked on outbound events only. Calls that are not outbound are not gated by it.</p>
+<h2>4. Decision log</h2>
+<p>No decision log was supplied.</p>
+<h2>Attestation</h2>
+<div class="scroll"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Body SHA-256</td><td><code>873e78915cbfa2cb89bb7831c52a573cf331eaced8e0e58192934f97f2045a61</code></td></tr><tr><td>SARIF SHA-256</td><td><code>fb5ccb19e082cedb05d29e78ac1e77e2658d66470016abee84e209ec6f76ab79</code></td></tr><tr><td>HMAC-SHA256 seal</td><td><code>12f88f6709e841ef6cd6dd95b00a93c11fa9c7b6c1aa8bddccdad388d67d3866</code></td></tr><tr><td>Algorithm, key id</td><td>HMAC-SHA256, <code>e1f912221b17e233</code></td></tr><tr><td>SARIF results</td><td>20</td></tr></tbody></table></div>
+<div class="note"><b>How to check it.</b> HMAC-SHA256 seal with the issuer&#x27;s key. Anyone can recompute the two SHA-256 digests. Only a holder of the issuer key can check the seal; it is not a public-key signature. The JSON file that accompanies this page holds every figure shown here; <code>python3 -m agent_gateway.vendor_risk_proof --verify FILE</code> recomputes the digests.</div>
+<div class="foot">AgentGate vendor-risk proof 1.0.0 &middot; agent-gateway.vendor-risk-proof/1 &middot; config SHA-256 <span class="mono">5eb30d831161e94280d49730a136a66902e8b7829f03359ff30e763d1266bc5f</span></div>
+</div>
+</body>
+</html>

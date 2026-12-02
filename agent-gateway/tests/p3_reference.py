@@ -15,6 +15,10 @@ class Model:
     def __init__(self) -> None:
         self.parent: dict[str, str] = {}
         self.co: dict[str, dict] = {}
+        # v13: owed links that did not merge, and every link made while
+        # neither side was attached, kept as a plain edge list.
+        self.open: dict[tuple[str, str], set] = {}
+        self.pending: list[tuple[str, str, str]] = []
 
     def _root(self, sid: str) -> str | None:
         seen = sid
@@ -48,6 +52,8 @@ class Model:
         }
         if self.co[sid]["links"] is None:
             self.co[sid]["links"] = LINK_SOURCES
+        self._settle_pending(sid)
+        self._settle_open(sid, refuse=False)
 
     def mark(self, sid: str, slot: int) -> None:
         if self._root(sid) is None:
@@ -58,6 +64,102 @@ class Model:
             c["start"] = slot
 
     def link(self, a: str, b: str, source: str) -> str | None:
+        owed = self._owed(a, b, source)
+        try:
+            return self._link(a, b, source)
+        finally:
+            if owed:
+                self._note(a, b, source)
+
+    def _owed(self, a: str, b: str, source: str) -> bool:
+        if a == b:
+            return False
+        for root in (self._root(a), self._root(b)):
+            if root is not None and source not in (self.co[root]["links"] or set()):
+                return False
+        return True
+
+    def _note(self, a: str, b: str, source: str) -> None:
+        ra, rb = self._root(a), self._root(b)
+        if ra is None and rb is None:
+            self.pending.append((a, b, source))
+            return
+        key = (a, b) if a <= b else (b, a)
+        if ra is not None and ra == rb:
+            self.open.pop(key, None)
+            return
+        self.open.setdefault(key, set()).add(source)
+
+    def _group(self, start: str, source: str) -> set:
+        """Everyone joined to ``start`` by pre-attach links of ``source``."""
+        seen, frontier = {start}, [start]
+        while frontier:
+            x = frontier.pop()
+            for p, q, s in self.pending:
+                if s == source and x in (p, q):
+                    y = q if p == x else p
+                    if y not in seen:
+                        seen.add(y)
+                        frontier.append(y)
+        return seen
+
+    def _settle_pending(self, sid: str) -> None:
+        queue, joined = [sid], {sid}
+        while queue:
+            x = queue.pop(0)
+            for source in sorted({s for _p, _q, s in self.pending}):
+                for y in sorted(self._group(x, source) - {x}):
+                    if y in joined:
+                        continue
+                    try:
+                        self.link(x, y, source)
+                    except Denied:
+                        pass
+                    if self._root(y) is not None and self._root(y) == self._root(sid):
+                        joined.add(y)
+                        queue.append(y)
+
+    def _settle_open(self, sid: str, *, refuse: bool) -> None:
+        busy = False
+        changed = True
+        while changed:
+            changed = False
+            root = self._root(sid)
+            for key in sorted(self.open):
+                x, y = key
+                rx, ry = self._root(x), self._root(y)
+                if rx is not None and rx == ry:
+                    del self.open[key]
+                    changed = True
+                    break
+                if root not in (rx, ry):
+                    continue
+                owed = [s for s in sorted(self.open[key]) if self._owed(x, y, s)]
+                if not owed:
+                    del self.open[key]
+                    changed = True
+                    break
+                for source in owed:
+                    try:
+                        self.link(x, y, source)
+                    except Denied as exc:
+                        busy = busy or str(exc) == "P3_BUSY"
+                        continue
+                    if key not in self.open:
+                        changed = True
+                        break
+                if changed:
+                    break
+        if refuse:
+            root = self._root(sid)
+            if any((self._root(x) == root) != (self._root(y) == root) for x, y in self.open):
+                raise Denied("P3_BUSY" if busy else "P3_UNLINKED_EDGE")
+
+    def owed(self, sid: str) -> int:
+        root = self._root(sid)
+        return sum(1 for x, y in self.open if (self._root(x) == root) != (self._root(y) == root))
+
+    def _link(self, a: str, b: str, source: str) -> str | None:
         ra, rb = self._root(a), self._root(b)
         if ra is None and rb is None:
             return None
@@ -144,6 +246,8 @@ class Model:
 
     def reserve(self, sid: str, eid: str, destination: str, tool: str, payload: bytes,
                 now_ms: int, approved: bool, *, arguments=None, fold_names: bool = True):
+        self._c(sid)
+        self._settle_open(sid, refuse=True)
         c = self._c(sid)
         if eid in c["committed"] or (c["pending"] and c["pending"]["eid"] == eid):
             raise Denied("P3_REPLAY")

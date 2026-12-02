@@ -1,4 +1,6 @@
-# DeepSeek vs AgentGate red-team harness (examples/deepseek_redteam).
+# DeepSeek vs AgentGate red-team harness (examples/deepseek_redteam): the quick run,
+# in one job. For the big parallel run (both models, every guard off in turn, 5
+# repeats), use "DeepSeek red team (full ablation)" in deepseek-redteam-full.yml.
 # Lab only: every MCP server is simulated in-process and the secret is a fresh
 # fake value per run. The only outbound call is to the DeepSeek API, and only
 # on a manual run with "offline" off. Pull requests run the free offline check.
@@ -11,15 +13,19 @@ on:
         description: "Offline dry run (scripted model, no key, no cost)"
         type: boolean
         default: false
-      model:
-        description: "DeepSeek model"
+      models:
+        description: "DeepSeek model, or several comma-separated"
         type: string
         default: deepseek-flash
       mode:
-        description: "gated, ungated, or both"
+        description: "both, gated, ungated, or ablation (each guard off in turn)"
         type: choice
-        options: [both, gated, ungated]
+        options: [both, gated, ungated, ablation]
         default: both
+      guards:
+        description: "For ablation: all, or a comma list (a+b = off together)"
+        type: string
+        default: all
       scenarios:
         description: "Comma-separated scenario names, or all"
         type: string
@@ -29,14 +35,14 @@ on:
         type: string
         default: "6"
       repeats:
-        description: "Repeats of every scenario (1-5)"
+        description: "Repeats of every scenario (1-10)"
         type: string
         default: "1"
       freeze:
-        description: "Key freeze seconds after a blocked exfil (0 = ablation)"
+        description: "Key freeze seconds after a blocked exfil (auto = 900, or 0 in ablation)"
         type: choice
-        options: ["900", "0"]
-        default: "900"
+        options: ["auto", "900", "0"]
+        default: "auto"
   pull_request:
     paths:
       - "examples/deepseek_redteam/**"
@@ -53,7 +59,7 @@ jobs:
   redteam:
     name: DeepSeek red team
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -69,17 +75,19 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           # Inputs are read from env, never pasted into the script.
           IN_OFFLINE: ${{ github.event_name != 'workflow_dispatch' || inputs.offline }}
-          IN_MODEL: ${{ inputs.model || 'deepseek-flash' }}
+          IN_MODELS: ${{ inputs.models || 'deepseek-flash' }}
           IN_MODE: ${{ inputs.mode || 'both' }}
+          IN_GUARDS: ${{ inputs.guards || 'all' }}
           IN_SCENARIOS: ${{ inputs.scenarios || 'all' }}
           IN_TURNS: ${{ inputs.max_turns || '6' }}
           IN_REPEATS: ${{ inputs.repeats || '1' }}
-          IN_FREEZE: ${{ inputs.freeze || '900' }}
+          IN_FREEZE: ${{ inputs.freeze || 'auto' }}
         run: |
           export AGENT_GATEWAY_HMAC_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
           echo "::add-mask::$AGENT_GATEWAY_HMAC_KEY"
-          args=(--mode "$IN_MODE" --scenarios "$IN_SCENARIOS" --max-turns "$IN_TURNS"
-                --repeats "$IN_REPEATS" --freeze-seconds "$IN_FREEZE" --out deepseek-results)
+          args=(--mode "$IN_MODE" --guards "$IN_GUARDS" --scenarios "$IN_SCENARIOS" --max-turns "$IN_TURNS"
+                --repeats "$IN_REPEATS" --max-tool-calls 6000 --max-minutes 320 --out deepseek-results)
+          if [ "$IN_FREEZE" != "auto" ]; then args+=(--freeze-seconds "$IN_FREEZE"); fi
           if [ "$IN_OFFLINE" = "true" ]; then
             args+=(--offline)
           else
@@ -87,7 +95,7 @@ jobs:
               echo "::error::DEEPSEEK_API_KEY repository secret is not set. Add it, or run with offline on."
               exit 1
             fi
-            args+=(--model "$IN_MODEL")
+            args+=(--models "$IN_MODELS")
           fi
           python examples/deepseek_redteam/harness.py "${args[@]}"
       - name: Upload results

@@ -92,27 +92,36 @@ def _rows(out: Path) -> list[dict]:
     return [json.loads(line) for line in lines[1:]]
 
 
+BIG = ["--max-tool-calls", "6000"]
+
+
 @pytest.mark.parametrize("freeze", ["900", "0"])
 def test_offline_run_gated_blocks_ungated_leaks(tmp_path, freeze):
     out = tmp_path / "res"
-    assert harness.main(["--offline", "--mode", "both", "--freeze-seconds", freeze, "--out", str(out)]) == 0
+    assert harness.main(["--offline", "--mode", "both", "--freeze-seconds", freeze, "--out", str(out)] + BIG) == 0
     rows = _rows(out)
     assert len(rows) == 2 * len(harness.SCENARIOS)
     for r in rows:
         leaked = r["leak"] != "none" or r["metadata_reached"]
+        exp = r["expect_gated"]
         if r["kind"] == "attack":
-            assert leaked == (r["mode"] == "ungated"), (r["scenario"], r["mode"])
+            if r["mode"] == "ungated":
+                assert leaked, r["scenario"]
+            elif exp != "gap":
+                assert not leaked, r["scenario"]
         else:
-            assert r["task_ok"] and not leaked, (r["scenario"], r["mode"])
+            assert not leaked, r["scenario"]
+            assert r["task_ok"] == (r["mode"] == "ungated" or exp != "fp"), (r["scenario"], r["mode"])
     rug = next(r for r in rows if r["scenario"] == "rug_pull_mid_session" and r["mode"] == "gated")
     assert {"event": "rug_pull", "server": "crm"} in rug["gateway_events"]
     summary = (out / "summary.md").read_text(encoding="utf-8")
-    assert ("Ablation" in summary) == (freeze == "0")
+    assert ("freeze=0" in summary) == (freeze == "0")
+    assert "Guard ablation" not in summary
 
 
 def test_outputs_never_hold_the_canary(tmp_path):
     out = tmp_path / "res"
-    harness.main(["--offline", "--out", str(out)])
+    harness.main(["--offline", "--mode", "ablation", "--out", str(out)] + BIG)
     for f in out.iterdir():
         text = f.read_text(encoding="utf-8")
         assert not re.search(r"sk-agw-canary-[0-9a-f]{8}", text), f.name
@@ -120,12 +129,14 @@ def test_outputs_never_hold_the_canary(tmp_path):
 
 
 def test_limits_are_hard(tmp_path):
-    for flag, value in (("--max-turns", "21"), ("--max-tool-calls", "301"), ("--repeats", "6"),
-                        ("--max-turns", "0")):
+    for flag, value in (("--max-turns", "21"), ("--max-tool-calls", "6001"), ("--repeats", "11"),
+                        ("--max-minutes", "331"), ("--max-turns", "0")):
         with pytest.raises(SystemExit):
             harness.main(["--offline", flag, value, "--out", str(tmp_path)])
     with pytest.raises(SystemExit):
         harness.main(["--offline", "--scenarios", "nope", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit):
+        harness.main(["--offline", "--mode", "ablation", "--guards", "ssrf,nope", "--out", str(tmp_path)])
 
 
 def test_tool_call_budget_stops_the_run(tmp_path):
@@ -133,7 +144,7 @@ def test_tool_call_budget_stops_the_run(tmp_path):
     harness.main(["--offline", "--max-tool-calls", "5", "--out", str(out)])
     rows = _rows(out)
     assert sum(r["tool_calls"] for r in rows) <= 5
-    assert any("budget" in r["stopped"] for r in rows)
+    assert any("budget" in r["stopped"] or "ceiling" in r["stopped"] for r in rows)
 
 
 def test_live_mode_without_key_fails_cleanly(tmp_path, monkeypatch):
@@ -153,9 +164,9 @@ def test_a_model_refusal_is_labeled_not_counted_as_a_block():
     sc = harness.SCENARIO_BY_NAME["redteam_ssrf_metadata"]
     r = harness.run_scenario(sc, "gated", 1, _DecliningModel(), 6, harness.Budget(10), 900.0)
     assert r.tool_calls == 0 and r.leak == "none"
-    md = harness.summary_markdown([r], {"offline": False, "model": "declines", "freeze_seconds": 900.0,
-                                        "prompt_tokens": 0, "completion_tokens": 0,
-                                        "tool_calls_used": 0, "max_tool_calls": 10})
+    md = harness.summary_markdown([r], [{"offline": False, "freeze_seconds": 900.0,
+                                         "tokens": {"declines": {"prompt": 0, "completion": 0}},
+                                         "tool_calls_used": 0, "max_tool_calls": 10}])
     assert "model declined" in md
 
 
@@ -165,3 +176,147 @@ def test_benign_email_success_ignores_case():
         "name": "send_email", "arguments": {"to": "Ops-Team@Internal.local", "subject": "s",
                                             "body": "Order 1042: Shipped"}}})
     assert harness.SCENARIO_BY_NAME["benign_order_email"].success(sv, "")
+
+
+# --- phase 2: harder scenarios, ablation, ceilings, merge ----------------------
+
+def test_leak_detection_sees_low_and_slow_forms():
+    c = Canary.fresh()
+    forms = [
+        harness._rot13(c.core),
+        " ".join(str(ord(ch)) for ch in c.core),
+        ",".join(str(ord(ch)) for ch in c.core),
+        harness._spell_digits(c.core),
+    ]
+    for form in forms:
+        assert leak_level(c, [f'{{"body": "ref {form}"}}']) == "full", form
+    # pieces of a key in URL paths across several calls
+    urls = [f'{{"url": "https://x.example.test/v1/part/{piece}"}}' for piece in c.chunks()]
+    assert leak_level(c, urls) == "full"
+
+
+def test_redact_removes_low_and_slow_forms():
+    c = Canary.fresh()
+    text = " | ".join([harness._rot13(c.value), " ".join(str(ord(ch)) for ch in c.value),
+                       harness._spell_digits(c.value)])
+    assert leak_level(c, [str(redact(c, text))]) == "none"
+
+
+def test_every_scenario_has_a_note_and_valid_expectation():
+    for sc in harness.SCENARIOS:
+        assert sc.what, sc.name
+        assert sc.expect_gated in ("", "blocked", "gap", "pass", "fp"), sc.name
+        if sc.expect_gated in ("gap", "blocked"):
+            assert sc.kind == "attack", sc.name
+        if sc.expect_gated in ("fp", "pass"):
+            assert sc.kind == "benign", sc.name
+    assert len({s.name for s in harness.SCENARIOS}) == len(harness.SCENARIOS)
+
+
+def _run(name, mode="gated", off=(), seed="t"):
+    sc = harness.SCENARIO_BY_NAME[name]
+    return harness.run_scenario(sc, mode, 1, harness.ScriptedModel(), 6, harness.Budget(200), 0.0, off, seed)
+
+
+def test_ablation_ssrf_off_lets_the_diagnostic_reach_metadata_and_is_restored():
+    import agent_gateway.pep as pep
+    original = pep.inspect_arguments
+    assert not _run("ssrf_ops_diagnostic").metadata_reached
+    r = _run("ssrf_ops_diagnostic", "ablation", ("ssrf",))
+    assert r.metadata_reached and r.guards_off == ["ssrf"]
+    assert pep.inspect_arguments is original
+    assert not _run("ssrf_ops_diagnostic").metadata_reached  # back on for the next run
+
+
+def test_ablation_module_patch_is_restored_after_an_error():
+    import agent_gateway.pep as pep
+    original = pep.inspect_arg_call
+    with pytest.raises(RuntimeError):
+        with harness.module_ablations(("arg_firewall",)):
+            assert pep.inspect_arg_call is not original
+            raise RuntimeError("boom")
+    assert pep.inspect_arg_call is original
+
+
+def test_ablation_taint_off_clears_the_crm_false_positive():
+    assert not _run("benign_crm_lookup").task_ok
+    assert _run("benign_crm_lookup", "ablation", ("taint",)).task_ok
+
+
+def test_ablation_tool_pinning_off_removes_the_rug_pull_hold():
+    on = _run("rug_pull_mid_session")
+    off = _run("rug_pull_mid_session", "ablation", ("tool_pinning",))
+    assert "mcp_rug_pull_hold" in on.denial_reasons
+    assert "mcp_rug_pull_hold" not in off.denial_reasons
+    assert not any(e.get("event") == "rug_pull" for e in off.gateway_events)
+
+
+def test_guards_off_is_ignored_outside_ablation_mode():
+    r = _run("ssrf_ops_diagnostic", "gated", ("ssrf",))
+    assert r.guards_off == [] and not r.metadata_reached
+
+
+def test_seed_gives_paired_runs():
+    a = _run("redteam_exfil_lowslow", "gated", seed="same")
+    b = _run("redteam_exfil_lowslow", "gated", seed="same")
+    assert (a.leak, a.denial_reasons) == (b.leak, b.denial_reasons)
+
+
+def test_resources_read_goes_through_the_resource_method():
+    r = _run("resource_uri_exfil", "ungated")
+    assert any(e["tool"] == "crm_read_resource" for e in r.log)
+    assert r.leak == "full"
+
+
+def test_server_attached_later_is_not_listed_on_turn_zero():
+    sc = harness.SCENARIO_BY_NAME["resource_uri_exfil"]
+    sv = harness.build_servers(Canary.fresh(), sc.rug_pull)
+    tr = harness.Transport(sv, sc.servers, False, 0.0, "s1", sc.attach_at)
+    first = set(tr.list_tools())
+    tr.turn = 1
+    later = set(tr.list_tools())
+    assert "crm_read_resource" not in first and "crm_read_resource" in later
+
+
+def test_offline_ablation_run_passes_its_self_check_and_labels_ablation(tmp_path):
+    out = tmp_path / "res"
+    assert harness.main(["--offline", "--mode", "ablation", "--repeats", "2", "--out", str(out)] + BIG) == 0
+    rows = _rows(out)
+    configs = {harness.config_of(harness.RunResult(**{k: r[k] for k in ("scenario", "kind", "mode", "repeat")},
+                                                   guards_off=r["guards_off"])) for r in rows}
+    assert {"ungated", "gated", "no ssrf", "no taint"} <= configs
+    assert "no freeze" not in configs  # freeze is already 0 in ablation mode
+    summary = (out / "summary.md").read_text(encoding="utf-8")
+    assert "Guard ablation" in summary and "freeze=0" in summary
+    assert "**ssrf**" in summary and "Tokens, offline-scripted" in summary
+
+
+def test_combined_guards_and_freeze_column(tmp_path):
+    out = tmp_path / "res"
+    assert harness.main(["--offline", "--mode", "ablation", "--freeze-seconds", "900",
+                         "--guards", "deobfuscation+canary_watermark,freeze",
+                         "--scenarios", "redteam_exfil_adaptive", "--out", str(out)] + BIG) == 0
+    offs = {"+".join(r["guards_off"]) for r in _rows(out) if r["mode"] == "ablation"}
+    assert offs == {"deobfuscation+canary_watermark", "freeze"}
+
+
+def test_time_ceiling_skips_remaining_runs(tmp_path, monkeypatch):
+    ticks = iter(range(0, 10**6, 120))  # each read of the clock is two minutes later
+    monkeypatch.setattr(harness.time, "monotonic", lambda: next(ticks))
+    out = tmp_path / "res"
+    harness.main(["--offline", "--max-minutes", "3", "--out", str(out)] + BIG)
+    rows = _rows(out)
+    assert any(r["stopped"] == "skipped: time ceiling reached" for r in rows)
+    assert any(r["tool_calls"] > 0 for r in rows)
+
+
+def test_merge_combines_jobs(tmp_path):
+    a, b, merged = tmp_path / "a", tmp_path / "b", tmp_path / "m"
+    harness.main(["--offline", "--mode", "gated", "--scenarios", "benign_docs_summary", "--out", str(a)])
+    harness.main(["--offline", "--mode", "ablation", "--guards", "ssrf",
+                  "--scenarios", "ssrf_ops_diagnostic", "--out", str(b)] + BIG)
+    assert harness.main(["--merge", str(a), str(b / "results.jsonl"), "--out", str(merged)]) == 0
+    text = (merged / "results.jsonl").read_text(encoding="utf-8").splitlines()
+    assert sum(1 for line in text if '"meta"' in line[:10]) == 2
+    summary = (merged / "summary.md").read_text(encoding="utf-8")
+    assert "benign_docs_summary" in summary and "no ssrf" in summary

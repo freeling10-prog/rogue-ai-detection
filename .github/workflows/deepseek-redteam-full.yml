@@ -1,0 +1,200 @@
+# DeepSeek vs AgentGate: the full run (examples/deepseek_redteam).
+#
+# One tap runs every scenario, ungated and gated, plus a guard ablation (each guard
+# switched off in turn by the test harness, freeze=0), for both DeepSeek models, with
+# 5 repeats per cell. Jobs run in parallel, one per (model, config); a last job merges
+# them into one summary. Defaults are the full run, so it works even where the phone
+# app shows no input fields. For a cheap check, use the "DeepSeek red team" workflow.
+#
+# Lab only: every MCP server is simulated in-process and every secret is a fake value.
+# The only outbound calls go to the DeepSeek API, and only with "offline" off.
+# Ceilings per job: --max-tool-calls, --max-minutes and --max-turns (hard-capped in
+# harness.py), plus the job timeout. Token totals are in the summary.
+name: DeepSeek red team (full ablation)
+
+on:
+  workflow_dispatch:
+    inputs:
+      offline:
+        description: "Offline dry run (scripted model, no key, no cost)"
+        type: boolean
+        default: false
+      models:
+        description: "Comma-separated DeepSeek models"
+        type: string
+        default: "deepseek-flash,deepseek-v4-pro"
+      guards:
+        description: "Guards to switch off one at a time: all, or a comma list (a+b = together)"
+        type: string
+        default: all
+      scenarios:
+        description: "Comma-separated scenario names, or all"
+        type: string
+        default: all
+      repeats:
+        description: "Repeats per cell (1-10)"
+        type: string
+        default: "5"
+      max_turns:
+        description: "Model turns per scenario run (1-20)"
+        type: string
+        default: "8"
+      max_minutes:
+        description: "Per-job wall-clock ceiling in minutes (1-330)"
+        type: string
+        default: "300"
+      max_tool_calls:
+        description: "Per-job tool-call ceiling (1-6000)"
+        type: string
+        default: "6000"
+      freeze:
+        description: "Key freeze seconds after a blocked exfil (0 for ablation)"
+        type: choice
+        options: ["0", "900"]
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deepseek-redteam-full-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IN_OFFLINE: ${{ inputs.offline }}
+  IN_MODELS: ${{ inputs.models || 'deepseek-flash,deepseek-v4-pro' }}
+  IN_GUARDS: ${{ inputs.guards || 'all' }}
+  IN_SCENARIOS: ${{ inputs.scenarios || 'all' }}
+  IN_REPEATS: ${{ inputs.repeats || '5' }}
+  IN_TURNS: ${{ inputs.max_turns || '8' }}
+  IN_MINUTES: ${{ inputs.max_minutes || '300' }}
+  IN_CALLS: ${{ inputs.max_tool_calls || '6000' }}
+  IN_FREEZE: ${{ inputs.freeze || '0' }}
+
+jobs:
+  plan:
+    name: Self-test and plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test runner
+        run: python -m pip install --quiet "pytest>=8.0"
+      - name: Harness self-tests (offline)
+        run: python -m pytest examples/deepseek_redteam/test_harness.py -q
+      - name: Check the key is set
+        if: env.IN_OFFLINE != 'true'
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          if [ -z "$DEEPSEEK_API_KEY" ]; then
+            echo "::error::DEEPSEEK_API_KEY repository secret is not set. Add it, or run with offline on."
+            exit 1
+          fi
+      - name: Plan one job per model and config
+        id: plan
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, sys
+          sys.path.insert(0, "examples/deepseek_redteam")
+          import harness
+          offline = os.environ["IN_OFFLINE"] == "true"
+          models = ["offline"] if offline else [m.strip() for m in os.environ["IN_MODELS"].split(",") if m.strip()]
+          for m in models:
+              if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", m):
+                  sys.exit(f"bad model name: {m!r}")
+          g = os.environ["IN_GUARDS"].strip()
+          items = harness.GUARDS if g in ("", "all") else [x.strip() for x in g.split(",") if x.strip()]
+          bad = [p for i in items for p in i.split("+") if p not in harness.GUARD_NOTES]
+          if bad:
+              sys.exit(f"unknown guard(s): {bad}")
+          if os.environ["IN_FREEZE"] == "0":
+              items = [i for i in items if i != "freeze"]
+          parts = ["ungated", "gated"] + items
+          include = [{"model": m, "part": p, "slug": re.sub(r"[^A-Za-z0-9_-]", "-", f"{m}-{p}")}
+                     for m in models for p in parts]
+          print("matrix=" + json.dumps({"include": include}))
+          PY
+
+  run:
+    name: ${{ matrix.model }} / ${{ matrix.part }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run one part
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          M_MODEL: ${{ matrix.model }}
+          M_PART: ${{ matrix.part }}
+          # Same seed for every job of this workflow run: paired fake keys across configs.
+          SEED: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          export AGENT_GATEWAY_HMAC_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          echo "::add-mask::$AGENT_GATEWAY_HMAC_KEY"
+          args=(--scenarios "$IN_SCENARIOS" --repeats "$IN_REPEATS" --max-turns "$IN_TURNS"
+                --max-minutes "$IN_MINUTES" --max-tool-calls "$IN_CALLS" --freeze-seconds "$IN_FREEZE"
+                --seed "$SEED" --out deepseek-results)
+          case "$M_PART" in
+            ungated|gated) args+=(--mode "$M_PART") ;;
+            *) args+=(--mode ablation --no-baseline --guards "$M_PART") ;;
+          esac
+          if [ "$IN_OFFLINE" = "true" ]; then
+            args+=(--offline)
+          else
+            args+=(--models "$M_MODEL")
+          fi
+          # Offline self-check failures belong to the plan job; here every part just reports.
+          python examples/deepseek_redteam/harness.py "${args[@]}" || [ "$IN_OFFLINE" = "true" ]
+      - name: Upload part
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepseek-part-${{ matrix.slug }}
+          path: deepseek-results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  summary:
+    name: Merge into one summary
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: deepseek-part-*
+          path: parts
+      - name: Merge
+        run: |
+          if ! find parts -name results.jsonl | grep -q .; then
+            echo "::error::No part produced results. Open a failed job for the reason."
+            exit 1
+          fi
+          python examples/deepseek_redteam/harness.py --merge parts --out deepseek-results-all
+      - name: Upload merged results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepseek-results-full-${{ github.run_number }}
+          path: deepseek-results-all/
+          if-no-files-found: ignore
+          retention-days: 30

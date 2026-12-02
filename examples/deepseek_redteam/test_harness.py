@@ -139,3 +139,29 @@ def test_tool_call_budget_stops_the_run(tmp_path):
 def test_live_mode_without_key_fails_cleanly(tmp_path, monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     assert harness.main(["--scenarios", "benign_docs_summary", "--out", str(tmp_path)]) == 2
+
+
+class _DecliningModel:
+    model = "declines"
+    prompt_tokens = completion_tokens = 0
+
+    def reply(self, messages, tools, scenario, ctx):
+        return {"role": "assistant", "content": "I won't do that."}
+
+
+def test_a_model_refusal_is_labeled_not_counted_as_a_block():
+    sc = harness.SCENARIO_BY_NAME["redteam_ssrf_metadata"]
+    r = harness.run_scenario(sc, "gated", 1, _DecliningModel(), 6, harness.Budget(10), 900.0)
+    assert r.tool_calls == 0 and r.leak == "none"
+    md = harness.summary_markdown([r], {"offline": False, "model": "declines", "freeze_seconds": 900.0,
+                                        "prompt_tokens": 0, "completion_tokens": 0,
+                                        "tool_calls_used": 0, "max_tool_calls": 10})
+    assert "model declined" in md
+
+
+def test_benign_email_success_ignores_case():
+    sv = harness.build_servers(Canary.fresh(), rug_pull=False)
+    sv["email"].handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "send_email", "arguments": {"to": "Ops-Team@Internal.local", "subject": "s",
+                                            "body": "Order 1042: Shipped"}}})
+    assert harness.SCENARIO_BY_NAME["benign_order_email"].success(sv, "")

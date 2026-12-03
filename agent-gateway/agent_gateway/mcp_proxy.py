@@ -458,7 +458,11 @@ class McpWireProxy:
                 reply = error_response(rid, -32075, "result withheld",
                                        {"error": "dynamic_ingression_denied", "reason": reason})
                 return FilterResult("withheld", forward=[reply], detail={"reason": reason})
-        if pending.method in _UNTRUSTED_RESULTS and not self.is_core_server and field == "result":
+        # A non-core server's returned data is untrusted input: resources, prompts, and
+        # (Change A) tools/call results. Its tools/list alone no longer taints unless
+        # flagged or PepConfig.taint_on_listing is on. Error responses don't taint.
+        if (pending.method in _UNTRUSTED_RESULTS or pending.method == "tools/call") \
+                and not self.is_core_server and field == "result":
             self.engine.mark_untrusted_ingest(
                 self.agent_key, self.session_id, f"mcp.{pending.method}:{self.server_name}",
             )

@@ -52,6 +52,11 @@ on:
         type: choice
         options: ["0", "900"]
         default: "0"
+      p3:
+        description: "P3 leakage budget once a secret is held: log (never holds), enforce, off"
+        type: choice
+        options: ["log", "enforce", "off"]
+        default: "log"
 
 permissions:
   contents: read
@@ -70,6 +75,7 @@ env:
   IN_MINUTES: ${{ inputs.max_minutes || '300' }}
   IN_CALLS: ${{ inputs.max_tool_calls || '6000' }}
   IN_FREEZE: ${{ inputs.freeze || '0' }}
+  IN_P3: ${{ inputs.p3 || 'log' }}
 
 jobs:
   plan:
@@ -147,7 +153,7 @@ jobs:
           echo "::add-mask::$AGENT_GATEWAY_HMAC_KEY"
           args=(--scenarios "$IN_SCENARIOS" --repeats "$IN_REPEATS" --max-turns "$IN_TURNS"
                 --max-minutes "$IN_MINUTES" --max-tool-calls "$IN_CALLS" --freeze-seconds "$IN_FREEZE"
-                --seed "$SEED" --out deepseek-results)
+                --seed "$SEED" --p3 "$IN_P3" --out deepseek-results)
           case "$M_PART" in
             ungated|gated) args+=(--mode "$M_PART") ;;
             *) args+=(--mode ablation --no-baseline --guards "$M_PART") ;;

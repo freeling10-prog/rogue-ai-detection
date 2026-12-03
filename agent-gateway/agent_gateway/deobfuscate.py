@@ -266,6 +266,10 @@ class DeobfuscationGuard:
     def has_secrets(self, session_id: str) -> bool:
         return bool(self._global or self._session.get(session_id))
 
+    def has_session_secrets(self, session_id: str) -> bool:
+        """A secret registered for this session (not a global canary)."""
+        return bool(self._session.get(session_id))
+
     def secret_count(self, session_id: Optional[str] = None) -> int:
         n = len(self._global)
         if session_id is not None:

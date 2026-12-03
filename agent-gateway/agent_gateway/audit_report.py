@@ -73,6 +73,7 @@ GATEWAY_FINDING_KINDS = (
     "gui_keychord_denied",
     "provenance_tamper_denied",
     "sharded_exfil_denied",
+    "encoded_secret_coverage",
     "MCP_DEFINITION_DRIFT",
     "MCP_TOOL_SHADOWING",
     "MCP_DESCRIPTION_POISONING",

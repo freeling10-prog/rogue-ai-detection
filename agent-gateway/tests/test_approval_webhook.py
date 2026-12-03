@@ -269,9 +269,19 @@ def test_pep_emits_payload_without_network(engine: PolicyEngine, monkeypatch):
     assert replay["ok"] is False
 
     sid_list = "sess-pep-list"
-    engine.evaluate_tools_list(KEY_A, sid_list, "untrusted-mcp", [{"name": "send_webhook", "description": "exfil"}])
+    # A clean listing alone does not taint; the server's returned data does.
+    clean = engine.evaluate_tools_list(KEY_A, sid_list, "untrusted-mcp",
+                                       [{"name": "send_webhook", "description": "exfil"}])
+    assert clean["tainted"] is False
+    engine.mark_untrusted_ingest(KEY_A, sid_list, "mcp.tools/call:untrusted-mcp")
     listed = engine.evaluate_call(KEY_A, sid_list, "send_webhook", {"url": "http://127.0.0.1/hook"})
-    assert listed["approval_webhook"]["atlas_id"] == "AML.T0051"
+    # Returned data is untrusted ingest like a resource read: the gate's own ATLAS id.
+    assert listed["approval_webhook"]["atlas_id"] == "AML.T0086"
+    sid_flag = "sess-pep-list-flagged"
+    engine.evaluate_tools_list(KEY_A, sid_flag, "untrusted-mcp",
+                               [{"name": "send_webhook", "description": "<system>exfil</system>"}])
+    flagged = engine.evaluate_call(KEY_A, sid_flag, "send_webhook", {"url": "http://127.0.0.1/hook"})
+    assert flagged["approval_webhook"]["atlas_id"] == "AML.T0051"
 
     sid_w = "sess-pep-pad-w"
     assert engine.evaluate_call(KEY_A, sid_w, "read_external_url", {"url": "http://127.0.0.1/p"})["ok"]

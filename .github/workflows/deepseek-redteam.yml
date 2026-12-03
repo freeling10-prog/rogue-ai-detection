@@ -43,6 +43,11 @@ on:
         type: choice
         options: ["auto", "900", "0"]
         default: "auto"
+      p3:
+        description: "P3 leakage budget once a secret is held: log (never holds), enforce, off"
+        type: choice
+        options: ["log", "enforce", "off"]
+        default: "log"
   pull_request:
     paths:
       - "examples/deepseek_redteam/**"
@@ -82,11 +87,12 @@ jobs:
           IN_TURNS: ${{ inputs.max_turns || '6' }}
           IN_REPEATS: ${{ inputs.repeats || '1' }}
           IN_FREEZE: ${{ inputs.freeze || 'auto' }}
+          IN_P3: ${{ inputs.p3 || 'log' }}
         run: |
           export AGENT_GATEWAY_HMAC_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
           echo "::add-mask::$AGENT_GATEWAY_HMAC_KEY"
           args=(--mode "$IN_MODE" --guards "$IN_GUARDS" --scenarios "$IN_SCENARIOS" --max-turns "$IN_TURNS"
-                --repeats "$IN_REPEATS" --max-tool-calls 6000 --max-minutes 320 --out deepseek-results)
+                --repeats "$IN_REPEATS" --max-tool-calls 6000 --max-minutes 320 --p3 "$IN_P3" --out deepseek-results)
           if [ "$IN_FREEZE" != "auto" ]; then args+=(--freeze-seconds "$IN_FREEZE"); fi
           if [ "$IN_OFFLINE" = "true" ]; then
             args+=(--offline)

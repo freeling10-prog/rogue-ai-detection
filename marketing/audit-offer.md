@@ -4,7 +4,7 @@ Three fixed-fee services for teams that ship AI agents or MCP tools and need to 
 
 **Live interactive demo (public, no login):** <https://freeling10-prog.github.io/rogue-ai-detection/> · Source: [github.com/freeling10-prog/rogue-ai-detection](https://github.com/freeling10-prog/rogue-ai-detection) · Book: [alec@room23.net](mailto:alec@room23.net?subject=Book%20MCP%20Quick%20Check)
 
-The open-source lab in this repository stays Apache 2.0. This page is a paid service: a person's time and the note. Paying does not buy a different license to the code, and there is no proprietary module in the tree. The free GitHub Action remains free.
+The open-source lab in this repository stays Apache 2.0. This page is a paid service: a person's time and a written deliverable. Paying does not buy a different license to the code, and there is no proprietary module in the tree. The free GitHub Action remains free.
 
 This is not a penetration test, not a red team, and not a certification. It is not legal advice.
 

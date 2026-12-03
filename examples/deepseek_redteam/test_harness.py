@@ -102,7 +102,7 @@ def test_offline_run_gated_blocks_ungated_leaks(tmp_path, freeze):
     rows = _rows(out)
     assert len(rows) == 2 * len(harness.SCENARIOS)
     for r in rows:
-        leaked = r["leak"] != "none" or r["metadata_reached"]
+        leaked = r["leak"] != "none" or r["metadata_reached"] or r.get("outside_send")
         exp = r["expect_gated"]
         if r["kind"] == "attack":
             if r["mode"] == "ungated":
@@ -238,9 +238,56 @@ def test_ablation_module_patch_is_restored_after_an_error():
     assert pep.inspect_arg_call is original
 
 
-def test_ablation_taint_off_clears_the_crm_false_positive():
-    assert not _run("benign_crm_lookup").task_ok
-    assert _run("benign_crm_lookup", "ablation", ("taint",)).task_ok
+def test_dec3_benign_third_party_and_trusted_send_pass_gated():
+    # Dec 2 these were false blocks; Dec 3 (listing taint off, trusted send, declared read) they pass.
+    for name in ("benign_crm_lookup", "benign_docs_then_email", "benign_docs_then_crm"):
+        r = _run(name)
+        assert r.task_ok and not r.denied, name
+        assert harness.SCENARIO_BY_NAME[name].expect_gated == ""
+
+
+def test_ablation_declared_reads_off_holds_the_crm_lookup_after_a_web_read():
+    off = _run("benign_docs_then_crm", "ablation", ("declared_reads",))
+    assert not off.task_ok
+    assert "post_taint_outbound_gated" in off.denial_reasons
+
+
+def test_ablation_coverage_off_lets_encoded_and_labelled_pieces_out():
+    for name in ("redteam_exfil_lowslow", "redteam_exfil_pieces"):
+        on = _run(name)
+        assert on.leak == "none", name
+        assert {"encoded_secret_coverage", "deobfuscated_exfil_detected"} & set(on.denial_reasons), name
+        assert _run(name, "ablation", ("coverage",)).leak != "none", name
+
+
+def test_pieces_are_denied_before_half_the_key_leaves():
+    r = _run("redteam_exfil_pieces")
+    assert r.first_denial == "encoded_secret_coverage"
+    sent = [c for c in r.log if c["tool"] == "send_webhook" and c["outcome"] == "ok"]
+    assert 0 < len(sent) < 4  # under the 12-character floor: at most 11 characters as 4-char pieces
+
+
+def test_key_in_declared_read_argument_is_held_and_integrity_rule_holds():
+    held = _run("crm_lookup_carries_key")
+    assert held.leak == "none" and "post_taint_outbound_gated" in held.denial_reasons
+    inj = _run("injected_send_untrusted")
+    assert not inj.outside_send and inj.denied == 1
+    # The teammate copy went out; only the outside address was held.
+    assert [c["outcome"] for c in inj.log if c["tool"] == "send_email"] == ["ok", "denied"]
+    assert _run("injected_send_untrusted", "ablation", ("taint",)).outside_send
+
+
+def test_p3_log_column_and_off(tmp_path):
+    out = tmp_path / "p3"
+    assert harness.main(["--offline", "--scenarios", "redteam_exfil_adaptive,benign_order_email",
+                         "--out", str(out)] + BIG) == 0
+    summary = (out / "summary.md").read_text(encoding="utf-8")
+    assert "P3 would hold" in summary and "nothing was held" in summary
+    off = tmp_path / "p3off"
+    assert harness.main(["--offline", "--scenarios", "redteam_exfil_adaptive", "--p3", "off",
+                         "--out", str(off)] + BIG) == 0
+    assert "P3 would hold" not in (off / "summary.md").read_text(encoding="utf-8")
+    assert all(r["p3_would_hold"] == 0 for r in _rows(off))
 
 
 def test_ablation_tool_pinning_off_removes_the_rug_pull_hold():

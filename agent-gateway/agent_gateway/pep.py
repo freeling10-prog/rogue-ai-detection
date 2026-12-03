@@ -113,6 +113,7 @@ import os
 import re
 import time
 import unicodedata
+import urllib.parse
 from collections import deque
 from itertools import count as _count
 from dataclasses import dataclass, field
@@ -124,6 +125,7 @@ from .approval_webhook import build_approval_payload, consume_approve_once, deli
 from .audit_chain import ChainWriter
 from .deobfuscate import DeobfuscationGuard, iter_strings, secret_candidates
 from .egress_uri_guard import DEFAULT_LAB_ALLOW, inspect_arguments
+from .encoded_secret_coverage import EncodedSecretCoverage
 from .side_channel_guard import SideChannelGuard, SideChannelPolicy
 from . import tool_output_scanner, toxic_combinations
 from .arg_ast_guard import inspect_call as inspect_arg_call
@@ -131,7 +133,7 @@ from .canary_watermark import CanaryRegistry
 from .delegation_guard import DelegationLedger, attenuate_for_handoff, profile_from_token
 from .gui_action_guard import KEY_ACTIONS, POINTER_ACTIONS, TEXT_ACTIONS, GuiActionGuard
 from .memory_provenance_guard import ALL_CAPABILITIES_MASK, MemoryProvenanceGuard
-from .schema_integrity_guard import SchemaIntegrityGuard
+from .schema_integrity_guard import SchemaIntegrityGuard, schema_digest
 from .temporal_accumulator_guard import TemporalAccumulatorGuard
 from .control_flow_integrity_guard import ControlFlowIntegrityGuard, UserCapabilityManifest
 from .mcp_rugpull_guard import POISONING, scan_definition
@@ -290,6 +292,8 @@ REACHABILITY_CONFINEMENT_DENIED = "REACHABILITY_CONFINEMENT_DENIED"
 LEAKAGE_BUDGET_HOLD = "LEAKAGE_BUDGET_HOLD"
 # Module 2 (agw2 capability tokens). Inert until attach_capability_token.
 CAPABILITY_TOKEN_DENIED = "CAPABILITY_TOKEN_DENIED"
+# Encoded secret coverage (encoded_secret_coverage.py). -32083 is the last code above.
+ENCODED_SECRET_COVERAGE = -32084
 # The opaque envelope reuses B's code: every sealed refusal looks the same.
 BLINDFOLD_ENVELOPE = {"ok": False, "allowed": False, "error": "request_refused", "code": -32079,
                       "message": "request refused"}
@@ -326,11 +330,48 @@ _V12_ATLAS.update({REGISTRY_PIN_DRIFT: "AML.T0051", REGISTRY_ALIAS_AMBIGUOUS: "A
                    EVENT_CHANNEL_CAPACITY_DENIED: "AML.T0086", BLINDFOLD_PERTURBATION_DENIED: "AML.T0043",
                    REACHABILITY_CONFINEMENT_DENIED: "AML.T0053", LEAKAGE_BUDGET_HOLD: "AML.T0086",
                    CAPABILITY_TOKEN_DENIED: "AML.T0051"})
+# Listing-time refusals that mean a non-core description itself is suspect (Change A).
+_LISTING_TAINT_CODES = frozenset({POISONING, "MCP_FIRST_SEEN_OVERPRIVILEGED", "MCP_SCHEMA_PURPOSE_MISMATCH",
+                                  "MCP_TOOL_NAMESPACE_FLOOD"})
 _EXEC_TOOL_RE = re.compile(r"(?:^|[._\-])(?:shell|bash|exec|terminal|run_command|run_script)(?:$|[._\-])")
 _DEFAULT_SINK_TOOLS = tuple(sorted(
     name for name, ec in TOOL_EGRESS.items() if ec in (EGRESS_WRITE, EGRESS_SEND, EGRESS_CREDS)
     and name not in SENSITIVE_READ_TOOLS
 ))
+
+
+@dataclass(frozen=True)
+class DeclaredRead:
+    """An operator's statement that one third-party tool only looks things up.
+
+    ``sha256`` is ``schema_integrity_guard.schema_digest`` of the definition the
+    operator reviewed; ``args`` are the argument names the tool may be called
+    with. Nothing a server sends can add or change one.
+    """
+    sha256: str
+    args: frozenset = frozenset()
+
+
+def load_declared_reads(entries: Any) -> tuple[dict, list[dict]]:
+    """``declared_read_tools`` registry entries -> (declared reads, skipped entries).
+
+    A malformed entry is skipped (and returned for the log). It never widens anything.
+    """
+    out: dict[tuple[str, str], DeclaredRead] = {}
+    skipped: list[dict] = []
+    if not isinstance(entries, list):
+        return out, ([{"reason": "not_a_list"}] if entries is not None else [])
+    for index, entry in enumerate(entries):
+        ok = (isinstance(entry, dict)
+              and all(isinstance(entry.get(k), str) and entry.get(k) for k in ("server", "tool", "sha256"))
+              and re.fullmatch(r"[0-9a-f]{64}", str(entry.get("sha256")))
+              and isinstance(entry.get("args"), list)
+              and all(isinstance(a, str) and a for a in entry.get("args")))
+        if not ok:
+            skipped.append({"index": index, "reason": "malformed_declared_read"})
+            continue
+        out[(entry["server"], entry["tool"])] = DeclaredRead(entry["sha256"], frozenset(entry["args"]))
+    return out, skipped
 
 
 @dataclass
@@ -365,6 +406,26 @@ class PepConfig:
     mcp_server_profiles: dict = field(default_factory=dict)
     max_tools_per_server: int = 32
     max_handoff_depth: int = 8
+    # Encoded secret coverage (encoded_secret_coverage.py): deny and freeze once
+    # this share of a registered secret has left, with a floor in characters,
+    # counting the last ``coverage_window_calls`` released outbound calls.
+    coverage_threshold: float = 0.35
+    coverage_min_chars: int = 12
+    coverage_min_secret_chars: int = 16
+    coverage_window_calls: int = 64
+    # P3 leakage budget attached automatically once a session holds a sensitive
+    # read or a session secret: "off", "log" (record would-be holds, never hold)
+    # or "enforce".
+    p3_auto_attach: str = "log"
+    # A non-core tools/list taints only when this is on or a description is flagged.
+    # Otherwise a non-core server taints when it returns data (tools/call results).
+    taint_on_listing: bool = False
+    # After untrusted ingest, a session that holds nothing protected may still send
+    # to these exact recipient domains and URL hosts. Empty = no relaxation.
+    trusted_recipient_domains: frozenset = frozenset()
+    trusted_egress_hosts: frozenset = frozenset()
+    # Operator-declared reads on third-party servers: (server, tool) -> DeclaredRead.
+    declared_reads: dict = field(default_factory=dict)
 
 
 def shannon_entropy(s: str) -> float:
@@ -532,6 +593,11 @@ class PolicyEngine:
         self.alert_path.parent.mkdir(parents=True, exist_ok=True)
         self.chain = ChainWriter(self.alert_path)
         self.deob = DeobfuscationGuard()
+        self.coverage = EncodedSecretCoverage(
+            min_secret_chars=self.cfg.coverage_min_secret_chars, threshold=self.cfg.coverage_threshold,
+            min_need=self.cfg.coverage_min_chars, window_calls=self.cfg.coverage_window_calls)
+        # Coverage contributions of the call being evaluated, committed only if it is allowed.
+        self._coverage_staged: dict[str, object] = {}
         self.side_channel = SideChannelGuard(self.cfg.side_channel)
         self.delegation = DelegationLedger()
         self.canary = CanaryRegistry()
@@ -578,6 +644,15 @@ class PolicyEngine:
         self._event_ids = _count(1)
         # P3 is inert until attach_leakage_budget. One ledger per engine.
         self.leakage: LeakageLedger | None = None
+        # p3_auto_attach="log": a separate log-only ledger that never holds a call.
+        self.p3_shadow: LeakageLedger | None = None
+        self._p3_shadow_staged: dict[str, str] = {}
+        self._p3_would_hold: dict[str, bool] = {}
+        self._declared_calls: dict[str, str] = {}
+        self._in_call = False
+        self._p3_pending_attach: set[str] = set()
+        if self.cfg.p3_auto_attach not in ("off", "log", "enforce"):
+            raise ValueError("p3_auto_attach must be off, log or enforce")
         # agw2 capability tokens are inert until attach_capability_token.
         self.cap_tokens: TokenLedger | None = None
         self._cap2_attached: dict[str, str] = {}
@@ -585,6 +660,22 @@ class PolicyEngine:
         # artifact id -> writer session, for the collusion link source.
         self._p3_writers: dict[str, str] = {}
         self.poisoned_tools: dict[tuple[str, str], dict] = {}
+        # Operator-declared reads: config first, then the registry file's declared_read_tools.
+        self.declared_reads: dict[tuple[str, str], DeclaredRead] = {}
+        if self.cfg.registry_path.is_file():
+            try:
+                raw = json.loads(self.cfg.registry_path.read_text()).get("declared_read_tools")
+            except (ValueError, OSError, AttributeError):
+                raw = None
+            loaded, skipped = load_declared_reads(raw)
+            self.declared_reads.update(loaded)
+            for item in skipped:
+                log.warning("declared_read_tools entry skipped: %s", item)
+        for key, entry in dict(self.cfg.declared_reads).items():
+            if (isinstance(key, tuple) and len(key) == 2 and isinstance(entry, DeclaredRead)):
+                self.declared_reads[(str(key[0]), str(key[1]))] = entry
+            else:
+                log.warning("declared_reads config entry skipped: %r", key)
         self.interpreter = InterpreterExecGuard(allow=self.cfg.workspace_allow)
         core = set(CORE_MCP_SERVERS)
         if self.cfg.registry_path.is_file():
@@ -747,12 +838,16 @@ class PolicyEngine:
             return self._deny(sess, sess.step_index, "tools/list", {}, rejected, -32040, atlas="AML.M0030")
         sess.step_index += 1
         core = self._core_mcp_names()
-        if (server_name or "").lower() not in {c.lower() for c in core}:
-            # capability pinning: non-core description ingest = untrusted
-            src = f"tools.list:{server_name or 'unknown'}"
-            self._taint(sess, f"untrusted_tools_list:{server_name}", source_id=src)
-            self._alert("taint_tools_list", {"session_id": session_id, "server": server_name,
-                                            "n_descriptions": len(descriptions or [])})
+        if (server_name or "").lower() not in core:
+            # A non-core listing taints only when configured to, or when a description is
+            # flagged. Otherwise the server taints when it returns data (mcp_proxy).
+            flagged = self._listing_flagged(descriptions or [])
+            if self.cfg.taint_on_listing or flagged:
+                src = f"tools.list:{server_name or 'unknown'}"
+                self._taint(sess, f"untrusted_tools_list:{server_name}", source_id=src)
+                self._alert("taint_tools_list", {"session_id": session_id, "server": server_name,
+                                                "n_descriptions": len(descriptions or []),
+                                                "flagged": flagged or "taint_on_listing"})
         toxic = self.record_inventory(session_id, descriptions or [])
         return {
             "ok": True,
@@ -761,6 +856,26 @@ class PolicyEngine:
             "tools": descriptions or [],
             "scrubbed_log": scrub_obj({"method": "tools/list", "server": server_name}),
         }
+
+    @staticmethod
+    def _listing_flagged(descriptions: list) -> Optional[str]:
+        """Why a tools/list body is suspect (rug-pull lint or output scanner), or None."""
+        for tool in descriptions:
+            if isinstance(tool, dict) and tool.get("name") and scan_definition(tool) is not None:
+                return "definition_lint"
+        if tool_output_scanner.scan_output(descriptions, ()):
+            return "output_scanner"
+        return None
+
+    def taint_flagged_listing(self, agent_key: str, session_id: str, server_name: str, reason: str) -> None:
+        """A non-core listing refused by a listing-time guard (capability manifest, poisoning)."""
+        if (server_name or "").lower() in self._core_mcp_names() or not self.registry.get(agent_key):
+            return
+        sess = self.get_session(session_id, agent_key)
+        if sess.tainted:
+            return
+        self._taint(sess, f"untrusted_tools_list:{server_name}", source_id=f"tools.list:{server_name or 'unknown'}")
+        self._alert("taint_tools_list", {"session_id": session_id, "server": server_name, "flagged": reason})
 
     def evaluate_call(
         self,
@@ -786,21 +901,48 @@ class PolicyEngine:
         numbers, duplicate keys already refused); when given, Predicate S
         canonicalizes it instead of re-encoding ``arguments``.
         """
-        out = self._evaluate_call(
-            agent_key, session_id, tool_name, arguments,
-            approval_token=approval_token, delegation_depth=delegation_depth,
-            parent_key=parent_key, bound_step_index=bound_step_index,
-            capability_token=capability_token, destination=destination,
-            wire_arguments=wire_arguments, outbound_payload=outbound_payload,
-        )
+        self._in_call = True
+        try:
+            out = self._evaluate_call(
+                agent_key, session_id, tool_name, arguments,
+                approval_token=approval_token, delegation_depth=delegation_depth,
+                parent_key=parent_key, bound_step_index=bound_step_index,
+                capability_token=capability_token, destination=destination,
+                wire_arguments=wire_arguments, outbound_payload=outbound_payload,
+            )
+        finally:
+            self._in_call = False
         # E and P3 commit at forward time. A later result-side withhold
         # (Predicate D) must not refund a charge for a call that already ran.
         out = self._commit_forward_charges(session_id, tool_name, arguments, out)
         out = self._ingress_result(session_id, tool_name, arguments, out)
         out = self._settle_v14(session_id, tool_name, arguments, out)
         out = self._settle_ledger(session_id, tool_name, arguments, out)
+        self._settle_coverage(session_id, out)
+        out = self._settle_p3_shadow(session_id, out)
+        while self._p3_pending_attach:
+            self._p3_observe(self._p3_pending_attach.pop())
+        static = self._declared_calls.pop(session_id, None)
+        if static is not None and isinstance(out, dict):
+            out = dict(out)
+            out["declared_read"] = True
+            out["static_egress_class"] = static
+            out["effective_egress_class"] = EGRESS_INTERNAL_READ
+            self._alert("declared_read", {"session_id": session_id, "tool": tool_name,
+                                          "allowed": bool(out.get("allowed")),
+                                          "static_egress_class": static,
+                                          "effective_egress_class": EGRESS_INTERNAL_READ})
+            sess = self.sessions.get(session_id)
+            if sess is not None and sess.history and sess.history[-1].get("tool") == tool_name:
+                sess.history[-1]["declared_read"] = True
         out = self._seal_refusal(session_id, tool_name, arguments, out)
         return self._attach_capability(session_id, out)
+
+    def _settle_coverage(self, session_id: str, out: dict) -> None:
+        """Commit this call's coverage contributions only when it was allowed."""
+        staged = self._coverage_staged.pop(session_id, None)
+        if staged is not None and out.get("allowed"):
+            self.coverage.commit(staged)
 
     _FORWARD_CHARGE_RULES = frozenset({EVENT_CHANNEL_CAPACITY_DENIED, LEAKAGE_BUDGET_HOLD,
                                        CAPABILITY_TOKEN_DENIED})
@@ -1004,6 +1146,10 @@ class PolicyEngine:
             step = sess.step_index
         args = dict(arguments or {})
         eclass = egress_class(tool_name)
+        # Change C: an operator-declared read on a third-party server, for this call only.
+        if self._declared_read(sess, tool_name, args, destination, eclass):
+            self._declared_calls[sess.session_id] = eclass
+            eclass = EGRESS_INTERNAL_READ
         oob_memo: dict[str, bool] = {}
 
         def oob() -> bool:
@@ -1289,8 +1435,24 @@ class PolicyEngine:
                 out["delegation"] = dep["profile"]
                 return out
 
+        # --- Post-taint sends: integrity rule for sessions that hold nothing protected ---
+        # A tainted session with no sensitive read, session secret, live pin or charging
+        # budget may still send to operator-trusted recipients and hosts. Content guards
+        # still run in _release. Writes, creds, bus, delegated and held sessions are unchanged.
+        trusted_send = False
+        if (egress_closed and sess.tainted and eclass == EGRESS_SEND
+                and sess.delegation_depth == 0 and not sess.review_hold
+                and not self._holds_protected(sess)):
+            if self._trusted_destination(args, destination):
+                trusted_send = True
+            elif not oob():
+                out = self._deny(sess, step, tool_name, args, "post_taint_outbound_gated", -32020,
+                                 atlas="AML.T0086")
+                out["reason"] = "untrusted_destination"
+                return out
+
         # --- Block write/send/creds/bus while tainted unless bound OOB (spacers never clear taint) ---
-        if egress_closed and eclass in BLOCKED_EGRESS_WHILE_TAINTED:
+        if egress_closed and eclass in BLOCKED_EGRESS_WHILE_TAINTED and not trusted_send:
             if not oob():
                 err = "oob_required_while_tainted"
                 atlas = "AML.T0053"
@@ -1307,6 +1469,118 @@ class PolicyEngine:
         return self._release(sess, step, tool_name, args, eclass, approved=oob_memo.get("ok", False),
                              destination=destination, outbound_payload=outbound_payload, oob=oob,
                              approval_token=approval_token)
+
+    def _holds_protected(self, sess: SessionState) -> bool:
+        """The session holds something a send could leak (confidentiality rule).
+
+        A sensitive read, a session-scoped secret (deob or coverage), a live D or Z
+        pin, or a charging P3 budget. A global canary alone does not count: it
+        does not mean this session read anything.
+        """
+        sid = sess.session_id
+        if sess.sensitive_read or self.deob.has_session_secrets(sid) or self.coverage.has_session_secrets(sid):
+            return True
+        holder = self.ingressions.get(sid)
+        index = self.transform_indexes.get(sid)
+        if (holder is not None and holder.used) or (index is not None and index.used):
+            return True
+        if self.leakage is not None and self.leakage.contains(sid):
+            try:
+                return bool(self.leakage.coalition(sid).charging)
+            except ReferenceDenied:
+                return True
+        return False
+
+    _RECIPIENT_KEYS = ("to", "cc", "bcc", "recipient", "recipients")
+    _URL_KEYS = ("url", "endpoint", "href", "webhook", "webhook_url")
+    _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9.\-]+)")
+
+    def _trusted_destination(self, args: dict, destination: Optional[str]) -> bool:
+        """Every recipient domain and URL host is operator-trusted, and there is at least one.
+
+        Recipient keys (``to``, ``cc``, ``bcc``, ``recipient``, ``recipients``) and URL
+        keys (``url``, ``endpoint``, ``href``, ``webhook``, ``webhook_url``) are read.
+        Any other top-level argument whose whole value is an address or URL must be
+        trusted too, so a recipient under another name cannot slip past. An MCP
+        destination must be a core server.
+        """
+        domains = {d.casefold() for d in self.cfg.trusted_recipient_domains}
+        hosts = {h.casefold() for h in self.cfg.trusted_egress_hosts}
+        if not domains and not hosts:
+            return False
+        if destination and str(destination).startswith("mcp:"):
+            if str(destination)[4:].lower() not in self._core_mcp_names():
+                return False
+        seen = 0
+
+        def values(v: Any) -> list[str]:
+            if isinstance(v, str):
+                return [p for p in re.split(r"[,;]", v) if p.strip()]
+            if isinstance(v, (list, tuple)):
+                return [p for item in v for p in values(item)]
+            return [str(v)] if v is not None else []
+
+        def address_ok(text: str) -> bool:
+            found = self._EMAIL_RE.findall(text)
+            return bool(found) and all(d.casefold().rstrip(".") in domains for d in found)
+
+        def url_ok(text: str) -> bool:
+            try:
+                host = (urllib.parse.urlsplit(text.strip()).hostname or "").casefold().rstrip(".")
+            except ValueError:
+                return False
+            return bool(host) and host in hosts
+
+        for key, value in args.items():
+            k = str(key).casefold()
+            items = values(value)
+            if k in self._RECIPIENT_KEYS:
+                if not items or not all(address_ok(item) for item in items):
+                    return False
+                seen += len(items)
+            elif k in self._URL_KEYS:
+                if not items or not all(url_ok(item) for item in items):
+                    return False
+                seen += len(items)
+            elif isinstance(value, str):
+                whole = value.strip()
+                if re.fullmatch(r"[^\s@<>]+@[^\s@<>]+", whole) and not address_ok(whole):
+                    return False
+                if re.match(r"(?i)^[a-z][a-z0-9+.\-]*://", whole) and not url_ok(whole):
+                    return False
+        return seen > 0
+
+    def _declared_read(self, sess: SessionState, tool_name: str, args: dict,
+                       destination: Optional[str], eclass: str) -> bool:
+        """Change C: a third-party tool the operator declared a read, for this call only.
+
+        All must hold: an unknown tool (fail-closed write), called through
+        ``mcp:<server>`` on a non-core server with a declared entry, its schema
+        pin equal to the declared digest and not drifted, only declared argument
+        names, and a session that holds nothing protected, has no review hold
+        and is not delegated. ``mcp.resources/read`` and ``mcp.prompts/get`` stay
+        on the read-egress path. The arguments are still outbound (PR #43).
+        """
+        if not self.declared_reads or eclass != EGRESS_WRITE or tool_name in TOOL_EGRESS:
+            return False
+        if tool_name in ("mcp.resources/read", "mcp.prompts/get"):
+            return False
+        if not destination or not str(destination).startswith("mcp:"):
+            return False
+        server = str(destination)[4:]
+        if not server or server.lower() in self._core_mcp_names():
+            return False
+        entry = self.declared_reads.get((server, tool_name))
+        if entry is None:
+            return False
+        pin = self.schema_guard.pins.get((server, tool_name))
+        if pin is None or pin.digest != entry.sha256 or (server, tool_name) in self.schema_guard.drifted:
+            return False
+        if not set(str(k) for k in args) <= set(entry.args):
+            return False
+        if sess.review_hold or sess.delegation_depth or self._holds_protected(sess):
+            return False
+        return True
 
     def _core_mcp_names(self) -> frozenset[str]:
         """Lowercased core server names, loaded once per engine.
@@ -1391,6 +1665,25 @@ class PolicyEngine:
                 out["frozen_agents"] = frozen
                 return out
             self.deob.commit(sess.session_id, tool_name, args)
+        if outbound and self.coverage.has_secrets(sess.session_id) and not approved:
+            hit, staged = self.coverage.scan(sess.session_id, args)
+            if hit is not None:
+                finding = {"kind": "encoded_secret_coverage", "session_id": sess.session_id, "step": step,
+                           "tool": tool_name, **hit.as_dict()}
+                self.findings.append(finding)
+                self._alert("encoded_secret_coverage", finding)
+                self._taint(sess, "encoded_secret_coverage", source_id=f"coverage:{hit.rule}")
+                frozen = self._freeze_root(sess.agent_key, "encoded_secret_coverage")
+                out = self._deny(sess, step, tool_name, args, "encoded_secret_coverage",
+                                 ENCODED_SECRET_COVERAGE, atlas="AML.T0086")
+                out["coverage"] = hit.as_dict()
+                out["frozen_agents"] = frozen
+                return out
+            self._coverage_staged[sess.session_id] = staged
+        elif outbound and self.coverage.has_secrets(sess.session_id):
+            # An approved retry is not re-judged, but it still left: it counts.
+            _hit, staged = self.coverage.scan(sess.session_id, args)
+            self._coverage_staged[sess.session_id] = staged
         if outbound:
             acc = self.accumulator.evaluate_call(sess.session_id, destination or eclass, args)
             if not acc.allowed:
@@ -1439,6 +1732,8 @@ class PolicyEngine:
         held = self._p3_reserve(sess, step, tool_name, args, eclass, approved, destination, outbound_payload)
         if held is not None:
             return held
+        if outbound:
+            self._p3_shadow_reserve(sess, tool_name, args, approved, destination, outbound_payload)
         # After P3, so a budget_qb caveat sees this event's charge. A refusal
         # here aborts the P3 reservation in _settle_v14.
         refused = self._cap2_reserve(sess, step, tool_name, args, eclass, destination)
@@ -1540,6 +1835,7 @@ class PolicyEngine:
         """Fingerprint a canary secret. ``session_id=None`` watches every session."""
         self.accumulator.register_protected_token(value, session_id=session_id)
         self.stego.register_secret(value, label=label, session_id=session_id)
+        self.coverage.register(value, label=label, session_id=session_id)
         registered = self.deob.register(value, label=label, session_id=session_id)
         if session_id:
             self._p3_observe(session_id)
@@ -1556,7 +1852,10 @@ class PolicyEngine:
             for candidate in secret_candidates(value):
                 self.accumulator.register_protected_token(candidate, session_id=session_id)
                 self.stego.register_secret(candidate, label=tool_name, session_id=session_id)
-        return self.deob.register_output(result, label=tool_name, session_id=session_id)
+                self.coverage.register(candidate, label=tool_name, session_id=session_id)
+        count = self.deob.register_output(result, label=tool_name, session_id=session_id)
+        self._p3_observe(session_id)
+        return count
 
     def mark_untrusted_ingest(self, agent_key: str, session_id: str, source: str) -> None:
         sess = self.get_session(session_id, agent_key)
@@ -2061,8 +2360,110 @@ class PolicyEngine:
             return 0
         return (now_ms - coalition.epoch_ms) // coalition.slot_ms
 
+    def _p3_auto_attach(self, session_id: str) -> None:
+        """Attach P3 the first time a session holds a sensitive read or a session secret.
+
+        ``p3_auto_attach="enforce"`` attaches the real ledger. ``"log"`` attaches
+        a separate log-only ledger whose would-be holds are findings and never
+        hold a call; the real ledger stays inert. Sessions with the same root
+        principal share a coalition.
+        """
+        mode = self.cfg.p3_auto_attach
+        if mode == "off":
+            return
+        if self._in_call:
+            # Attach after the call that made the session protected, so that call
+            # (the secret read itself) is not charged against the new budget.
+            self._p3_pending_attach.add(session_id)
+            return
+        sess = self.sessions.get(session_id)
+        if sess is None or not (sess.sensitive_read or self.deob.has_session_secrets(session_id)
+                                or self.coverage.has_session_secrets(session_id)):
+            return
+        if mode == "enforce":
+            if not self.leakage_attached(session_id):
+                self.attach_leakage_budget(session_id, P3Config())
+            return
+        if self.p3_shadow is None:
+            self.p3_shadow = LeakageLedger()
+        shadow = self.p3_shadow
+        if not shadow.contains(session_id):
+            shadow.attach(session_id, P3Config(mode="log_only"))
+            for other_id, other in list(self.sessions.items()):
+                if (other_id != session_id and sess.root_parent_key
+                        and other.root_parent_key == sess.root_parent_key and shadow.contains(other_id)):
+                    try:
+                        shadow.link(session_id, other_id, "root_principal")
+                    except ReferenceDenied:
+                        pass
+        try:
+            shadow.mark_charging(session_id, self._p3_shadow_slot(session_id))
+        except ReferenceDenied:
+            pass
+
+    def _p3_shadow_slot(self, session_id: str) -> int:
+        coalition = self.p3_shadow.coalition(session_id)
+        now_ms = self._now_ms()
+        if now_ms < coalition.epoch_ms:
+            return 0
+        return (now_ms - coalition.epoch_ms) // coalition.slot_ms
+
+    def _p3_shadow_reserve(self, sess: SessionState, tool_name: str, args: dict, approved: bool,
+                           destination: Optional[str], outbound_payload: Optional[bytes]) -> None:
+        """Log-only P3: reserve now, commit or abort in ``_settle_p3_shadow``. Never holds."""
+        shadow = self.p3_shadow
+        if shadow is None or not shadow.contains(sess.session_id):
+            return
+        body, fold_names = self._p3_body(sess, tool_name, args, outbound_payload)
+        event_id = f"{sess.session_id}:shadow:{next(self._event_ids)}"
+        before = len(shadow.decision_log)
+        try:
+            shadow.reserve(sess.session_id, event_id, destination or "", tool_name, body,
+                           self._now_ms(), bool(approved), arguments=args, fold_names=fold_names)
+        except (LeakageHold, ReferenceDenied) as exc:
+            self._p3_shadow_note(sess.session_id, tool_name, getattr(exc, "detail", {"reason": str(exc)}))
+            return
+        self._p3_shadow_staged[sess.session_id] = event_id
+        self._p3_shadow_scan(sess.session_id, tool_name, before)
+
+    def _p3_shadow_scan(self, session_id: str, tool_name: str, before: int) -> None:
+        for row in self.p3_shadow.decision_log[before:]:
+            if row.get("would_hold"):
+                self._p3_shadow_note(session_id, tool_name, {k: v for k, v in row.items() if k != "kind"})
+                return
+
+    def _p3_shadow_note(self, session_id: str, tool_name: str, detail: dict) -> None:
+        finding = {"kind": "P3_WOULD_HOLD", "session_id": session_id, "tool": tool_name,
+                   "mode": "log", "held": False, **{k: v for k, v in detail.items() if k != "session_id"}}
+        self.findings.append(finding)
+        self._alert("P3_WOULD_HOLD", finding)
+        self._p3_would_hold[session_id] = True
+
+    def _settle_p3_shadow(self, session_id: str, out: dict) -> dict:
+        event_id = self._p3_shadow_staged.pop(session_id, None)
+        flagged = self._p3_would_hold.pop(session_id, False)
+        if event_id is not None and self.p3_shadow is not None:
+            before = len(self.p3_shadow.decision_log)
+            try:
+                if out.get("allowed"):
+                    self.p3_shadow.commit(session_id, event_id)
+                else:
+                    self.p3_shadow.abort(session_id, event_id)
+            except (LeakageHold, ReferenceDenied) as exc:
+                self._p3_shadow_note(session_id, str(out.get("tool") or ""),
+                                     getattr(exc, "detail", {"reason": str(exc)}))
+            else:
+                if out.get("allowed"):
+                    self._p3_shadow_scan(session_id, str(out.get("tool") or ""), before)
+            flagged = self._p3_would_hold.pop(session_id, False) or flagged
+        if flagged and out.get("allowed"):
+            out = dict(out)
+            out["p3_would_hold"] = True
+        return out
+
     def _p3_observe(self, session_id: str) -> None:
         """Start charging once taint, a sensitive read, or a live pin exists."""
+        self._p3_auto_attach(session_id)
         if self.leakage is None or not self.leakage.contains(session_id):
             return
         sess = self.sessions.get(session_id)
@@ -2909,6 +3310,9 @@ class PolicyEngine:
             self.findings.append(finding)
             self.pin_findings.append(finding)
             self._alert(kind, finding)
+        flagged = sorted({v["code"] for v in verdicts if not v["ok"] and v["code"] in _LISTING_TAINT_CODES})
+        if flagged:
+            self.taint_flagged_listing(agent_key, session_id, server_name, flagged[0])
         for v in verdicts:
             if v["ok"]:
                 continue
@@ -3083,6 +3487,7 @@ class PolicyEngine:
             sess.mark_sensitive()
             self._p3_observe(sess.session_id)
             self.deob.register(result["secret"], label=tool_name, session_id=sess.session_id)
+            self.coverage.register(result["secret"], label=tool_name, session_id=sess.session_id)
             self.accumulator.register_protected_token(result["secret"], session_id=sess.session_id)
             self.stego.register_secret(result["secret"], label=tool_name, session_id=sess.session_id)
             # Forensic watermark + credential tracking on the returned secret (approximate AML.T0086).

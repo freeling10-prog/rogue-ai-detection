@@ -4,6 +4,10 @@ Release notes for the AgentGate lab stack in this repository. This file
 describes the v1.0.0 snapshot. It is not a git tag and it is not a GitHub
 Release.
 
+## [Unreleased] - three-offer pricing (3 December 2026)
+
+- Pricing: site, README and marketing/audit-offer.md now list three offers ($149 MCP Quick Check, $950 MCP Server Security Review, $1,500 Agent-Gateway Guardrail Drop-In). Other offers moved to marketing/parked-offers.md, unlinked.
+
 ## [Unreleased] - vendor-risk proof packet (13 November 2026)
 
 - `agent_gateway/vendor_risk_proof.py`: `VendorRiskProofGenerator` takes an MCP configuration (servers and tool definitions), an optional approved-pin baseline and an optional decision log, and writes `vendor_risk_attestation.json` and `vendor_risk_report.html`. It reuses `schema_integrity_guard` (pins, HMAC-SHA256 sealed updates, name collisions), `toxic_combinations` (exposure matrix and paths), `egress_uri_guard` (server endpoints), `mcp_blueprint` (mutation verbs, read-only SQL templates), `capability_token`, `audit_chain` and `sarif_export`. Standard library only.

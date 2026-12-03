@@ -20,7 +20,7 @@ Nothing in this folder has been posted or emailed by adding it to the tree. Show
 
 Offer page: [audit-offer.md](audit-offer.md). Three offers: the $149 MCP Quick Check (48 hours), the $950 MCP Server Security Review (one server, 3 business days) and the $1,500 Agent-Gateway Guardrail Drop-In (5 business days, log-only by default). They can reply to that email with a tool inventory. There is no scheduling link and no company domain.
 
-The open core is Apache 2.0 ([LICENSE](../LICENSE), [NOTICE](../NOTICE)). The paid services are commercial services. It is not a second license to the code, and it is not in the Apache grant. The free GitHub Action stays free.
+The open core is Apache 2.0 ([LICENSE](../LICENSE), [NOTICE](../NOTICE)). The paid services are commercial services. They are not a second license to the code, and they are not in the Apache grant. The free GitHub Action stays free.
 
 Public repository, once visibility has been changed: https://github.com/freeling10-prog/rogue-ai-detection
 

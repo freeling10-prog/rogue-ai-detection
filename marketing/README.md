@@ -11,16 +11,16 @@ Nothing in this folder has been posted or emailed by adding it to the tree. Show
 | Day 0–7 checklist | Zero-budget week | [7-day-execution-checklist.md](7-day-execution-checklist.md) |
 | Show HN title and post | Hacker News, optional, after the repo is public | [show-hn.md](show-hn.md) |
 | Technical write-up | Reddit, r/LocalLLaMA, optional, after the repo is public | [reddit-localllama.md](reddit-localllama.md) |
-| Phone copy-paste blocks | Three $750 build pitches, r/forhire, r/ClaudeAI and r/LocalLLaMA | [mobile-quick-copy.md](mobile-quick-copy.md) |
+| Phone copy-paste blocks | r/forhire, r/ClaudeAI and r/LocalLLaMA. Quotes old offers; on hold with outreach | [mobile-quick-copy.md](mobile-quick-copy.md) |
 | Scope source for the audit | Do not send this body | [ciso-outreach.md](ciso-outreach.md) |
 
 ## Live call to action
 
-**[Book a 48-hour Agentic Tool-Boundary Audit](mailto:alec@room23.net?subject=Book%2048-Hour%20Agentic%20Tool-Boundary%20Audit)**
+**[Book an MCP Quick Check](mailto:alec@room23.net?subject=Book%20MCP%20Quick%20Check)**
 
-Offer page: [audit-offer.md](audit-offer.md). Ladder, with the existing audit prices unchanged: **$149** MCP Permission Quick Check (48 hours), **$450** Starter Build (48-hour drop-in AgentGate gateway), **$750** Hardened MCP Server Build (48 hours), **$950 / $1,500** MCP Server Security Review (one server / two, 3 business days), **$1,500** Agent-Gateway Guardrail Drop-In (5 business days; log-only unless the client approves a deterministic rule, and only the client turns enforcement on), **$395/month** Boundary Watch, **$1,800** Tool Inventory Review, **$4,500** Fixed Tool-Boundary Note, or **$6,500** with instrumentation (a lab gateway pass on `127.0.0.1`, plus an offline analyzer pass on an authorized log they supply). Optional add-ons (Integration Blueprint +$2,500, Reviewer Briefing Call +$750, Quarterly Refresh Retainer $2,500 per quarter) are on the offer page. 100% of a Quick Check fee and 50% of a Security Review or Drop-In fee credits toward the flagship audit if booked within 30 days. They can reply to that email with a tool inventory. There is no scheduling link and no company domain.
+Offer page: [audit-offer.md](audit-offer.md). Three offers: the $149 MCP Quick Check (48 hours), the $950 MCP Server Security Review (one server, 3 business days) and the $1,500 Agent-Gateway Guardrail Drop-In (5 business days, log-only by default). They can reply to that email with a tool inventory. There is no scheduling link and no company domain.
 
-The open core is Apache 2.0 ([LICENSE](../LICENSE), [NOTICE](../NOTICE)). The paid audit is a commercial service. It is not a second license to the code, and it is not in the Apache grant. The free GitHub Action stays free.
+The open core is Apache 2.0 ([LICENSE](../LICENSE), [NOTICE](../NOTICE)). The paid services are commercial services. It is not a second license to the code, and it is not in the Apache grant. The free GitHub Action stays free.
 
 Public repository, once visibility has been changed: https://github.com/freeling10-prog/rogue-ai-detection
 
@@ -36,7 +36,7 @@ These are the limits already recorded in the root README, [docs/phase1-tier2-rep
 - **No wild-deployment result** is recorded. Do not add one.
 - **ATLAS mappings are approximate** (AML.M0030, T0051, T0053, T0080, T0086, T0118). They are not a certification. OWASP ASI notes on the Sigma rules are orientation, not a compliance claim.
 - **`agw1.` is macaroon-style chained HMAC attenuation**, not a full macaroon library (no third-party caveats, no discharges). A worker that holds `AGENT_GATEWAY_HMAC_KEY` can mint a fresh allowing token. A holder who does not have that key cannot strip `allow_egress=false`.
-- **Gateway tests.** The test suite currently passes 1,250 tests. Do not quote an earlier suite total, and do not quote a decision-time figure.
+- **Gateway tests.** Do not quote a suite total from this file; the root README records the current one. Do not quote an earlier suite total, and do not quote a decision-time figure.
 
 ## Before anyone posts or sends
 

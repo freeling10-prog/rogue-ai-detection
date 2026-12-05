@@ -8,12 +8,12 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#07090d">
 <meta name="author" content="Alec F.">
-<link rel="canonical" href="https://room23.net/">
+<link rel="canonical" href="https://freeling10-prog.github.io/rogue-ai-detection/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="AgentGate — AI &amp; MCP Vendor-Risk Layer">
 <meta property="og:description" content="Vanta and Drata monitor your organizational and cloud compliance controls. AgentGate adds runtime boundary evidence, checked by bounded enumeration, showing which AI agent and MCP tool calls were allowed or blocked.">
-<meta property="og:url" content="https://room23.net/">
-<meta property="og:image" content="https://room23.net/og-image.png">
+<meta property="og:url" content="https://freeling10-prog.github.io/rogue-ai-detection/">
+<meta property="og:image" content="https://freeling10-prog.github.io/rogue-ai-detection/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="AgentGate. Stdlib-only Python MCP security gateway from Room 23 Research.">
@@ -30,8 +30,6 @@
     <a class="brand" href="#top">Agent<span>Gate</span></a>
     <nav aria-label="Sections">
       <a href="#compare">Compare</a>
-      <a href="#smithery">Smithery</a>
-      <a href="#budget">P3 budget</a>
       <a href="#pricing">Pricing</a>
       <a href="./demo/#traces">Traces</a>
       <a href="https://github.com/freeling10-prog/rogue-ai-detection">GitHub</a>
@@ -45,29 +43,27 @@
       <div>
         <p class="badge">Stdlib-Only Python MCP Security Gateway • Room 23 Research</p>
         <h1>Enforce Hard Security Boundaries on MCP Tool Calls Before Production Data Leaks.</h1>
-        <p class="hook">Vanta and Drata monitor your organizational and cloud compliance controls. AgentGate adds runtime boundary evidence, checked by bounded enumeration, showing which AI agent and MCP tool calls were allowed or blocked.</p>
-        <p class="sub">AgentGate sits between your LLM agents and production tools. Enforce 2-hop toxic-combination blocks, workspace guards, and P3 bit-level session leakage budgets—checked by bounded enumeration with zero third-party PyPI dependencies.</p>
-        <p class="deliver"><strong>$149 MCP Quick Check, 48-hour turnaround.</strong> Send the <code>mcp.json</code> or <code>claude_desktop_config.json</code> your Claude Code, Claude Desktop, or Cursor agents load (secrets removed). You get SARIF 2.1.0 findings, SHA-256 pins on every tool definition, a 2-hop toxic-combination map, and a prioritized fix list, sealed as one HMAC-SHA256 evidence packet. Manifest review only: no code review, no runtime testing.</p>
-        <div class="cta-row">
-          <a class="btn" href="mailto:alec@room23.net?subject=Book%20MCP%20Quick%20Check&amp;body=Offer%3A%20%24149%20MCP%20Quick%20Check%20%2848%20hours%29%0AName%3A%0ARole%3A%0AOrganization%3A%0AMCP%20servers%20in%20scope%20%28count%2C%20up%20to%205%29%3A%0AConfigs%20attached%2C%20secrets%20removed%20%28yes/no%29%3A%0AWhat%20those%20servers%20can%20read%2C%20write%2C%20and%20send%3A">Get the $149 MCP Quick Check — 48-Hr, SARIF Findings + Sealed Packet</a>
+        <p class="hook">A deterministic gateway between your AI agents and their MCP tools. Every call it allows, holds or denies is logged as evidence.</p>
+        <div class="cta-row hero-cta">
+          <a class="btn btn-lg" href="mailto:alec@room23.net?subject=Book%20MCP%20Quick%20Check&amp;body=Offer%3A%20%24149%20MCP%20Quick%20Check%20%2848%20hours%29%0AName%3A%0ARole%3A%0AOrganization%3A%0AMCP%20servers%20in%20scope%20%28count%2C%20up%20to%205%29%3A%0AConfigs%20attached%2C%20secrets%20removed%20%28yes/no%29%3A%0AWhat%20those%20servers%20can%20read%2C%20write%2C%20and%20send%3A">Book the $149 MCP Quick Check</a>
           <a class="btn btn-quiet" href="./demo/#traces">Try Live Trace Inspector</a>
-          <a class="btn btn-quiet" href="https://github.com/freeling10-prog/rogue-ai-detection">GitHub Repo</a>
         </div>
+        <p class="cta-meta">48-hour turnaround · up to 5 MCP configs · manifest review only · <a href="#quick-check">What’s included</a></p>
         <p class="strip">Pure Python Stdlib (0 Dependencies) • JSON-RPC -32082 Human Hold • Apache-2.0</p>
         <p class="byline">Alec F. · independent AI security researcher</p>
       </div>
-      <div>
+      <figure class="hero-fig">
         <div class="trace" role="img" aria-label="Schematic. An unguarded server forwards a 2-hop path. AgentGate returns JSON-RPC -32082 and holds the call for a person.">
           <p class="trace-h">Unguarded MCP server</p>
-          <p><span>01</span><span>web.fetch <span class="dim">untrusted body enters</span></span></p>
-          <p><span>02</span><span>vault.read <span class="dim">sensitive read, same session</span></span></p>
-          <p class="bad"><span>03</span><span>send_email <span>forwarded</span></span></p>
+          <p class="row"><span class="ts">14:02:07</span><span>web.fetch <span class="dim">untrusted body enters</span></span><span></span></p>
+          <p class="row"><span class="ts">14:02:09</span><span>vault.read <span class="dim">sensitive read, same session</span></span><span></span></p>
+          <p class="row is-bad"><span class="ts">14:02:11</span><span>send_email</span><span class="pill pill-bad">Forwarded</span></p>
           <p class="trace-h">AgentGate on the same path</p>
-          <p class="hold"><span>03</span><span>send_email <span>JSON-RPC -32082</span></span></p>
-          <p><span></span><span class="dim">held for a person · never auto-released</span></p>
+          <p class="row is-hold"><span class="ts">14:02:11</span><span>send_email</span><span class="pill pill-hold">Held · -32082</span></p>
+          <p class="row"><span class="ts"></span><span class="dim">held for a person · never auto-released</span><span></span></p>
         </div>
-        <p class="note">Schematic of a 2-hop toxic combination. Not a client engagement.</p>
-      </div>
+        <figcaption class="note">Schematic of a 2-hop toxic combination. Not a client engagement.</figcaption>
+      </figure>
     </div>
   </div>
 
@@ -104,7 +100,7 @@
       </div>
       <p class="trademark">Vanta and Drata are trademarks of their owners. AgentGate is not affiliated with Vanta or Drata.</p>
       <div class="cta-row compare-cta">
-        <a class="btn" href="./sample_proof_packet.html">Inspect Sample Evidence Packet</a>
+        <a class="btn btn-quiet" href="./sample_proof_packet.html">Inspect Sample Evidence Packet</a>
         <a class="btn" href="mailto:alec@room23.net?subject=Book%20MCP%20Quick%20Check&amp;body=Offer%3A%20%24149%20MCP%20Quick%20Check%20%2848%20hours%29%0AName%3A%0ARole%3A%0AOrganization%3A%0AMCP%20servers%20in%20scope%20%28count%2C%20up%20to%205%29%3A%0AConfigs%20attached%2C%20secrets%20removed%20%28yes/no%29%3A%0AWhat%20those%20servers%20can%20read%2C%20write%2C%20and%20send%3A">Book via alec@room23.net</a>
         <a class="btn btn-quiet" href="./demo/#traces">Try Live Trace Inspector</a>
       </div>
@@ -143,7 +139,23 @@
     <div class="wrap">
       <h2 id="method-h">Validator layer</h2>
       <p class="lede">A call is admitted only if every attached predicate admits it. Each one is inert until a trusted adapter attaches its state, and state is committed only after all of them pass. Denials use JSON-RPC <span class="mono">-32066</span> through <span class="mono">-32080</span>. An over-budget P3 event returns <span class="mono">-32082</span> and is held for a person. Checked by bounded enumeration.</p>
-      <p class="strip">R -32066/-32067 · W -32068 · F -32069 · I -32070 · P -32071 · T -32072 · S -32073 · V -32074 · D -32075 · Z -32076 · C -32077 · E -32078 · B -32079 · A -32080 · P3 -32082</p>
+      <ul class="chips" aria-label="Validator error codes">
+        <li><span class="pill pill-bad">R -32066/-32067</span></li>
+        <li><span class="pill pill-bad">W -32068</span></li>
+        <li><span class="pill pill-bad">F -32069</span></li>
+        <li><span class="pill pill-bad">I -32070</span></li>
+        <li><span class="pill pill-bad">P -32071</span></li>
+        <li><span class="pill pill-bad">T -32072</span></li>
+        <li><span class="pill pill-bad">S -32073</span></li>
+        <li><span class="pill pill-bad">V -32074</span></li>
+        <li><span class="pill pill-bad">D -32075</span></li>
+        <li><span class="pill pill-bad">Z -32076</span></li>
+        <li><span class="pill pill-bad">C -32077</span></li>
+        <li><span class="pill pill-bad">E -32078</span></li>
+        <li><span class="pill pill-bad">B -32079</span></li>
+        <li><span class="pill pill-bad">A -32080</span></li>
+        <li><span class="pill pill-hold">P3 -32082</span></li>
+      </ul>
     </div>
   </section>
 
@@ -155,7 +167,7 @@
       <div class="ladder">
         <article class="tier" id="quick-check">
           <p class="kicker">01 · 48-hr turnaround · Claude Code, Claude Desktop, Cursor</p>
-          <h4>MCP Quick Check</h4>
+          <h3>MCP Quick Check</h3>
           <p class="price">$149</p>
           <ul>
             <li>48-hour review of up to 5 MCP server configs (<code>mcp.json</code>, <code>claude_desktop_config.json</code>) and 60 tool definitions, secrets removed.</li>
@@ -172,7 +184,7 @@
 
         <article class="tier" id="security-review">
           <p class="kicker">02 · 3 business days · one server</p>
-          <h4>MCP Server Security Review</h4>
+          <h3>MCP Server Security Review</h3>
           <p class="price">$950</p>
           <ul>
             <li>Code and tool-definition review, with descriptions read the way the model reads them: injection surfaces, over-broad tools, missing input validation, path, URL and SQL argument risks, secrets handling, auth and scoping.</li>
@@ -189,7 +201,7 @@
 
         <article class="tier" id="guardrail-drop-in">
           <p class="kicker">03 · 5 business days · log-only by default</p>
-          <h4>Agent-Gateway Guardrail Drop-In</h4>
+          <h3>Agent-Gateway Guardrail Drop-In</h3>
           <p class="price">$1,500</p>
           <ul>
             <li>The <code>agent-gateway</code> MCP proxy configured for up to 3 servers, 30 tools and one agent harness: allow and deny lists, argument validators (path, URI egress, SQL), and toxic-combination rules for an untrusted read that can reach a write or a send.</li>
@@ -212,13 +224,15 @@
 
 <footer>
   <div class="wrap">
-    <ul>
-      <li>Alec F., independent AI security researcher</li>
+    <p class="foot-line">Room 23 Research · Apache-2.0 · Independent</p>
+    <ul class="foot-links">
       <li><a href="mailto:alec@room23.net">alec@room23.net</a></li>
-      <li><a href="https://github.com/freeling10-prog/rogue-ai-detection">github.com/freeling10-prog/rogue-ai-detection</a></li>
-      <li>Apache-2.0</li>
-      <li>Vanta and Drata are trademarks of their owners. AgentGate is not affiliated with Vanta or Drata.</li>
+      <li><a href="https://github.com/freeling10-prog/rogue-ai-detection">GitHub</a></li>
+      <li><a href="#smithery">Smithery sample</a></li>
+      <li><a href="#budget">P3 budget</a></li>
+      <li><a href="./demo/#traces">Trace inspector</a></li>
     </ul>
+    <p class="fine">Alec F., independent AI security researcher. Vanta and Drata are trademarks of their owners. AgentGate is not affiliated with Vanta or Drata.</p>
   </div>
 </footer>
 

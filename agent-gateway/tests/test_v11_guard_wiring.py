@@ -50,17 +50,26 @@ def test_fresh_session_sees_drift_pinned_by_an_earlier_session(engine: PolicyEng
     call = _call(later, 2, "send_email", {"to": "team@internal.local", "body": "hi"})
     assert call.decision == "deny" and not call.forward
     err = call.reply[0]["error"]
-    assert err["code"] == -32041 and err["data"]["error"] == "schema_drift_denied"
+    # Every tool of the first listing is pinned in the reference layer too, and that
+    # layer is checked first, so it reports the drift (-32066) before the schema guard.
+    assert err["code"] == -32066 and err["data"]["error"] == "registry_pin_drift"
     assert _call(later, 3, "lookup_order_status", {"order_id": 7}).decision == "allow"
 
 
-def test_signed_manifest_update_is_accepted_through_the_proxy(engine: PolicyEngine):
+def test_signed_manifest_update_passes_the_schema_guard_but_not_a_revoked_reference_pin(engine: PolicyEngine):
+    # The schema guard accepts a signed manifest update. The reference pin layer keeps
+    # "revoked never heals" (decided 5 December 2026), so the call stays denied until a
+    # new registry or session; the signature does not re-pin it.
     _list(McpWireProxy(engine, KEY_A, "first", "core"), 1, TOOLS)
     tools = _mutated()
     mac = manifest_mac("core", "send_email", schema_digest(tools[1]), key=KEY)
     later = McpWireProxy(engine, KEY_A, "later", "core")
     assert _list(later, 1, tools, meta={META_SCHEMA_MANIFEST: {"send_email": mac}}).decision == "pinned"
-    assert _call(later, 2, "send_email", {"to": "team@internal.local", "body": "hi"}).decision == "allow"
+    assert engine.pin_state("core", "send_email") == "REVOKED"
+    call = _call(later, 2, "send_email", {"to": "team@internal.local", "body": "hi"})
+    assert call.decision == "deny" and not call.forward
+    assert call.reply[0]["error"]["data"]["error"] == "registry_pin_drift"
+    assert _call(later, 3, "lookup_order_status", {"order_id": 7}).decision == "allow"
 
 
 def test_same_session_rug_pull_keeps_its_hold_and_records_drift(engine: PolicyEngine):

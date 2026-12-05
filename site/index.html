@@ -16,7 +16,7 @@
 <meta property="og:image" content="https://freeling10-prog.github.io/rogue-ai-detection/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="AgentGate. Stdlib-only Python MCP security gateway from Room 23 Research.">
+<meta property="og:image:alt" content="AgentGate, Room 23 Research. Enforce hard security boundaries on MCP tool calls. $149 MCP Quick Check, 48-hour turnaround.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="demo/favicon.svg">
 <link rel="preload" href="demo/fonts/plex-sans-var.woff2" as="font" type="font/woff2" crossorigin>
@@ -107,18 +107,10 @@
     </div>
   </section>
 
-  <section id="smithery" aria-labelledby="smithery-h">
-    <div class="wrap">
-      <div class="callout">
-        <p class="kicker" id="smithery-h">Smithery listings · 2-hop measure</p>
-        <p class="quote">A seeded random sample of 250 of 20,758 Smithery listings flags 48% (42–55%) on the 2-hop measure; 66 of those are near-copies of one package, and counting it once gives about 30%. One reviewer hand-checked 28 flagged servers and found 18 plausible (64%, 46–79%).</p>
-      </div>
-    </div>
-  </section>
-
   <section id="budget" aria-labelledby="budget-h">
     <div class="wrap">
       <h2 id="budget-h">P3 leakage budget, calibrated in log-only mode</h2>
+      <p class="lede plain">In plain terms, P3 caps how much information a group of linked agent sessions can send out; once that budget is spent and enforcement is on, the next outbound call waits for a person.</p>
       <p class="lede">Turning blocks on before the budget has seen real traffic breaks production workflows. P3 is deployed in log-only mode first. Every charge and every would-be hold is recorded on benign traces, and log-only calibration produces no P3 budget-triggered holds: a would-be hold is written to the log as <span class="mono">would_hold=true, held=false</span>, never raised. The structural checks stay on throughout and still fail closed: schema pins, SSRF and cloud-metadata URI checks, argument and workspace guards hold or deny as usual whatever the P3 mode. Budget enforcement is turned on after that calibration.</p>
       <div class="spec">
         <p class="kicker">One coalition ledger</p>
@@ -131,6 +123,15 @@
           <li>Core MCP server names are loaded once per engine.</li>
         </ul>
         <p class="limit"><span>Stated limit</span>Regular-rhythm timing beacons are flagged; irregular timing channels are not yet bounded.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="smithery" aria-labelledby="smithery-h">
+    <div class="wrap">
+      <div class="callout">
+        <p class="kicker" id="smithery-h">Research note · Smithery listings, 2-hop measure</p>
+        <p class="quote">A seeded random sample of 250 of 20,758 Smithery listings flags 48% (42–55%) on the 2-hop measure; 66 of those are near-copies of one package, and counting it once gives about 30%. One reviewer hand-checked 28 flagged servers and found 18 plausible (64%, 46–79%).</p>
       </div>
     </div>
   </section>
@@ -156,6 +157,26 @@
         <li><span class="pill pill-bad">A -32080</span></li>
         <li><span class="pill pill-hold">P3 -32082</span></li>
       </ul>
+      <details class="legend">
+        <summary>What each code checks</summary>
+        <dl>
+          <dt>R -32066/-32067</dt><dd>Tool descriptions are pinned per session; a changed description (-32066) or an ambiguous tool name (-32067) is refused.</dd>
+          <dt>W -32068</dt><dd>No writes to protected workspace paths such as agent config, hooks and .git.</dd>
+          <dt>F -32069</dt><dd>Each step must be on a plan fixed before the job runs, with untrusted input tracked through it.</dd>
+          <dt>I -32070</dt><dd>Outbound text may not contain a protected string, including split up or with characters in between.</dd>
+          <dt>P -32071</dt><dd>Cleanup obligations must be settled before any outbound step.</dd>
+          <dt>T -32072</dt><dd>Confidentiality and integrity labels follow file copies, including across sessions.</dd>
+          <dt>S -32073</dt><dd>Tool arguments have one accepted spelling, and command options come only from typed fields.</dd>
+          <dt>V -32074</dt><dd>Forked sub-agent branches share one budget with their root session.</dd>
+          <dt>D -32075</dt><dd>Secrets first seen in a tool response are blocked from leaving later.</dd>
+          <dt>Z -32076</dt><dd>Protected values are still caught after simple transforms: reversed, shifted, XOR-masked or reordered.</dd>
+          <dt>C -32077</dt><dd>No signalling through control flow, such as creating or deleting a file depending on untrusted text.</dd>
+          <dt>E -32078</dt><dd>Caps how much an agent can signal through which tool it picks and how it fills the call.</dd>
+          <dt>B -32079</dt><dd>Refusals look the same whatever the reason, and near-copy retries after a refusal are quarantined.</dd>
+          <dt>A -32080</dt><dd>Only tools still reachable at this step of the workflow may run; untrusted input narrows them.</dd>
+          <dt>P3 -32082</dt><dd>The leakage budget above; with enforcement on, an over-budget call is held for a person.</dd>
+        </dl>
+      </details>
     </div>
   </section>
 
@@ -163,6 +184,7 @@
     <div class="wrap">
       <h2 id="pricing-h">Pricing</h2>
       <p class="lede">Fixed fees from Alec F., an independent AI security researcher. Each card emails <a href="mailto:alec@room23.net">alec@room23.net</a> with an intake template, or copies that template to the clipboard.</p>
+      <p class="fit"><span>Who this is for</span>Teams and developers whose agents (Claude Code, Claude Desktop, Cursor or their own harness) use MCP servers that can read, write or send real data. Not a fit if you need a penetration test, a compliance certification or production on-call.</p>
 
       <div class="ladder">
         <article class="tier" id="quick-check">
@@ -228,8 +250,8 @@
     <ul class="foot-links">
       <li><a href="mailto:alec@room23.net">alec@room23.net</a></li>
       <li><a href="https://github.com/freeling10-prog/rogue-ai-detection">GitHub</a></li>
-      <li><a href="#smithery">Smithery sample</a></li>
       <li><a href="#budget">P3 budget</a></li>
+      <li><a href="#smithery">Smithery sample</a></li>
       <li><a href="./demo/#traces">Trace inspector</a></li>
     </ul>
     <p class="fine">Alec F., independent AI security researcher. Vanta and Drata are trademarks of their owners. AgentGate is not affiliated with Vanta or Drata.</p>

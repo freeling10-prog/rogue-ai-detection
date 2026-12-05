@@ -2035,6 +2035,7 @@ class PolicyEngine:
         ever served to a model.
         """
         verdicts: list[dict] = []
+        enrolled_now = False
         for tool in tools or []:
             if not isinstance(tool, dict):
                 continue
@@ -2055,7 +2056,7 @@ class PolicyEngine:
                     "lint": list(pin_lint_description(str(descriptor.get("description") or ""))),
                 })
                 continue
-            registry.seal()
+            enrolled_now = True
             self.pin_enrolled.add((server_name, name))
             owners = self.pin_owners.setdefault(name, set())
             owners.add(server_name)
@@ -2065,6 +2066,12 @@ class PolicyEngine:
                     "server_id": server_name, "owners": sorted(owners),
                     "reason": "bare alias claimed by several providers",
                 })
+        # Seal once the whole listing is enrolled, so every tool of a server's
+        # first listing is pinned. Sealing inside the loop pinned only the first
+        # tool and refused the rest as NEW_SESSION_REQUIRED. Sealing is idempotent;
+        # a later listing still cannot add a method.
+        if enrolled_now:
+            self.pin_registries[server_name].seal()
         return verdicts
 
     def pin_state(self, server_name: str, tool_name: str) -> str:

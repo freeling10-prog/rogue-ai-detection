@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentGate — AI &amp; MCP Vendor-Risk Layer</title>
-<meta name="description" content="Vanta and Drata monitor your organizational and cloud compliance controls. AgentGate adds runtime boundary evidence, checked by bounded enumeration, showing which AI agent and MCP tool calls were allowed or blocked.">
+<meta name="description" content="AgentGate enforces hard boundaries on MCP tool calls. A deterministic, stdlib-only gateway allows, holds or denies each AI agent call and logs it as evidence.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#07090d">
 <meta name="author" content="Alec F.">
 <link rel="canonical" href="https://freeling10-prog.github.io/rogue-ai-detection/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="AgentGate — AI &amp; MCP Vendor-Risk Layer">
-<meta property="og:description" content="Vanta and Drata monitor your organizational and cloud compliance controls. AgentGate adds runtime boundary evidence, checked by bounded enumeration, showing which AI agent and MCP tool calls were allowed or blocked.">
+<meta property="og:description" content="AgentGate enforces hard boundaries on MCP tool calls. A deterministic, stdlib-only gateway allows, holds or denies each AI agent call and logs it as evidence.">
 <meta property="og:url" content="https://freeling10-prog.github.io/rogue-ai-detection/">
 <meta property="og:image" content="https://freeling10-prog.github.io/rogue-ai-detection/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -67,6 +67,17 @@
     </div>
   </div>
 
+  <div class="evidence">
+    <div class="wrap">
+      <p class="evidence-h">Inspect the evidence</p>
+      <ul>
+        <li><a href="./sample_proof_packet.html">Sample evidence packet</a><span>HTML · fictional vendor</span></li>
+        <li><a href="./sample_attestation.json">Sealed attestation</a><span>JSON · HMAC-SHA256</span></li>
+        <li><a href="https://github.com/freeling10-prog/rogue-ai-detection/blob/main/agent-gateway/agent_gateway/sarif_export.py">SARIF 2.1.0 exporter</a><span>Python source</span></li>
+      </ul>
+    </div>
+  </div>
+
   <section id="compare" aria-labelledby="compare-h">
     <div class="wrap">
       <h2 id="compare-h">Compliance monitoring, and runtime AI &amp; MCP boundary evidence</h2>
@@ -87,15 +98,39 @@
           <p class="kicker">Runtime AI &amp; MCP boundary evidence (AgentGate)</p>
           <h3>AgentGate</h3>
           <p>Runtime boundary evidence, checked by bounded enumeration, showing which AI agent and MCP tool calls were allowed or blocked.</p>
-          <ul>
-            <li>SHA-256 pins on each MCP tool’s name, description, and input schema. A listing that changes a pin is denied. A schema-integrity or rug-pull update is accepted only with an HMAC made from the gateway key.</li>
-            <li>Tamper-evident SHA-256 hash-chained decision log. Editing, dropping, or reordering a line breaks the chain. An HMAC-SHA256 audit manifest covers the report files.</li>
-            <li>Argument guard for paths, shell text, and mutating queries. Egress URI guard for internal and cloud-metadata targets, with no DNS lookup. Workspace mutation checks on creates, deletes, and renames.</li>
-            <li>Static 2-hop and 3-hop toxic tool combinations: an untrusted read, then a sensitive or internal read, then a sink. A runtime hold on the lethal trifecta when a tainted or egress-closed session has read sensitive data and then places parameters on an external boundary.</li>
-            <li>HMAC capability tokens (agw1 and agw2). Caveats only narrow what the holder may call.</li>
-            <li>P3 leakage budget, an integer count of quarter-bits, one ledger for a coalition of sessions.</li>
-            <li>HTML audit-report export and OASIS SARIF 2.1.0 export.</li>
-          </ul>
+          <div class="feature-cards">
+            <section class="feature-card" aria-labelledby="fc-pins">
+              <h4 id="fc-pins">Pins and integrity</h4>
+              <p class="plain">A tool can’t quietly change what it says it does, and calls carrying risky paths, shell text or internal addresses are stopped.</p>
+              <ul>
+                <li>SHA-256 pins on each MCP tool’s name, description, and input schema. A listing that changes a pin is denied. A schema-integrity or rug-pull update is accepted only with an HMAC made from the AgentGate key.</li>
+                <li>Argument guard for paths, shell text, and mutating queries. Egress URI guard for internal and cloud-metadata targets, with no DNS lookup. Workspace mutation checks on creates, deletes, and renames.</li>
+              </ul>
+            </section>
+            <section class="feature-card" aria-labelledby="fc-log">
+              <h4 id="fc-log">Decision log and evidence</h4>
+              <p class="plain">Every allow, hold and deny is written to a log that shows any later edit, and can be exported as a report or for GitHub code scanning.</p>
+              <ul>
+                <li>Tamper-evident SHA-256 hash-chained decision log. Editing, dropping, or reordering a line breaks the chain. An HMAC-SHA256 audit manifest covers the report files.</li>
+                <li>HTML audit-report export and OASIS SARIF 2.1.0 export.</li>
+              </ul>
+            </section>
+            <section class="feature-card" aria-labelledby="fc-toxic">
+              <h4 id="fc-toxic">Toxic combinations and holds</h4>
+              <p class="plain">Risky chains, such as untrusted content followed by a private read and then a send, are flagged before a run and held for a person during one.</p>
+              <ul>
+                <li>Static 2-hop and 3-hop toxic tool combinations: an untrusted read, then a sensitive or internal read, then a sink. A runtime hold on the lethal trifecta when a tainted or egress-closed session has read sensitive data and then places parameters on an external boundary.</li>
+              </ul>
+            </section>
+            <section class="feature-card" aria-labelledby="fc-tokens">
+              <h4 id="fc-tokens">Capability tokens and budget</h4>
+              <p class="plain">Each agent carries a keyed permission token that can only be narrowed, and linked sessions share one cap on how much they can send out.</p>
+              <ul>
+                <li>HMAC capability tokens (agw1 and agw2). Caveats only narrow what the holder may call.</li>
+                <li>P3 leakage budget, an integer count of quarter-bits, one ledger for a coalition of sessions.</li>
+              </ul>
+            </section>
+          </div>
         </article>
       </div>
       <p class="trademark">Vanta and Drata are trademarks of their owners. AgentGate is not affiliated with Vanta or Drata.</p>
@@ -114,6 +149,7 @@
       <p class="lede">Turning blocks on before the budget has seen real traffic breaks production workflows. P3 is deployed in log-only mode first. Every charge and every would-be hold is recorded on benign traces, and log-only calibration produces no P3 budget-triggered holds: a would-be hold is written to the log as <span class="mono">would_hold=true, held=false</span>, never raised. The structural checks stay on throughout and still fail closed: schema pins, SSRF and cloud-metadata URI checks, argument and workspace guards hold or deny as usual whatever the P3 mode. Budget enforcement is turned on after that calibration.</p>
       <div class="spec">
         <p class="kicker">One coalition ledger</p>
+        <p class="plain">Each outbound message is priced by how much it could reveal: whether and when it leaves, which session sends it, which tool it uses and what it says.</p>
         <ul>
           <li>Coalitions of linked sessions share one integer quarter-bit budget (default 32 bits).</li>
           <li>Every outbound event pays for continuation bit + Elias-gamma timing gap + member choice + tool selection + content (typed field codes or raw-DEFLATE length).</li>
@@ -131,6 +167,7 @@
     <div class="wrap">
       <div class="callout">
         <p class="kicker" id="smithery-h">Research note · Smithery listings, 2-hop measure</p>
+        <p class="plain">The 2-hop measure flags a listing whose declared tools would let untrusted outside content lead to a read of internal or sensitive data and then a write or send. It counts what the tools could do, not any leak that was seen.</p>
         <p class="quote">A seeded random sample of 250 of 20,758 Smithery listings flags 48% (42–55%) on the 2-hop measure; 66 of those are near-copies of one package, and counting it once gives about 30%. One reviewer hand-checked 28 flagged servers and found 18 plausible (64%, 46–79%).</p>
       </div>
     </div>
@@ -139,6 +176,7 @@
   <section id="method" aria-labelledby="method-h">
     <div class="wrap">
       <h2 id="method-h">Validator layer</h2>
+      <p class="lede plain">In plain terms, each check below looks for one way a tool call can go wrong, and a call goes through only if every check that is switched on lets it.</p>
       <p class="lede">A call is admitted only if every attached predicate admits it. Each one is inert until a trusted adapter attaches its state, and state is committed only after all of them pass. Denials use JSON-RPC <span class="mono">-32066</span> through <span class="mono">-32080</span>. An over-budget P3 event returns <span class="mono">-32082</span> and is held for a person. Checked by bounded enumeration.</p>
       <ul class="chips" aria-label="Validator error codes">
         <li><span class="pill pill-bad">R -32066/-32067</span></li>
@@ -210,7 +248,7 @@
           <p class="price">$950</p>
           <ul>
             <li>Code and tool-definition review, with descriptions read the way the model reads them: injection surfaces, over-broad tools, missing input validation, path, URL and SQL argument risks, secrets handling, auth and scoping.</li>
-            <li>A local lab run through the <code>agent-gateway</code> validators on loopback with test data, never production.</li>
+            <li>A local lab run through the AgentGate validators (the <code>agent-gateway</code> package) on loopback with test data, never production.</li>
             <li>Findings ranked by severity, each with a concrete fix, plus SARIF 2.1.0.</li>
             <li>A 30-minute walkthrough and one re-test of fixed high or critical findings within 30 days.</li>
             <li>Not included: live production testing, a pentest of surrounding infrastructure, social engineering, compliance attestation. Fixes are recommendations.</li>
@@ -226,7 +264,7 @@
           <h3>Agent-Gateway Guardrail Drop-In</h3>
           <p class="price">$1,500</p>
           <ul>
-            <li>The <code>agent-gateway</code> MCP proxy configured for up to 3 servers, 30 tools and one agent harness: allow and deny lists, argument validators (path, URI egress, SQL), and toxic-combination rules for an untrusted read that can reach a write or a send.</li>
+            <li>The AgentGate MCP proxy (the <code>agent-gateway</code> package) configured for up to 3 servers, 30 tools and one agent harness: allow and deny lists, argument validators (path, URI egress, SQL), and toxic-combination rules for an untrusted read that can reach a write or a send.</li>
             <li>Log-only by default: decisions are logged, not enforced. Only deterministic rules you approve in writing are enforced, and only your team switches them on.</li>
             <li>A SHA-256 hash-chained decision log with <code>verify</code>, and a CI job that exports SARIF and fails on policy regressions.</li>
             <li>Delivered as a pull request and a runbook. Your team reviews, merges and deploys; nothing is deployed on your hosts by AgentGate.</li>
@@ -239,7 +277,7 @@
           </div>
         </article>
       </div>
-      <p class="fine">Fixed fees. Not a penetration test, a certification or legal advice. The reference gateway stays Apache-2.0. <a href="./demo/#traces">Trace inspector</a> replays recorded decisions in the browser, including taint and the 15-minute lab-key freeze.</p>
+      <p class="fine">Fixed fees. Not a penetration test, a certification or legal advice. AgentGate itself stays Apache-2.0. <a href="./demo/#traces">Trace inspector</a> replays recorded decisions in the browser, including taint and the 15-minute lab-key freeze.</p>
     </div>
   </section>
 </main>

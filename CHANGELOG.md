@@ -4,6 +4,15 @@ Release notes for the AgentGate lab stack in this repository. This file
 describes the v1.0.0 snapshot. It is not a git tag and it is not a GitHub
 Release.
 
+## [Unreleased] - runnable MCP proxy, quick-check, delivery kit (23 December 2026)
+
+- `agent-gateway proxy` (`stdio_proxy.py`, `proxy_policy.py`): the MCP wire proxy as a program in front of one stdio server. Log-only by default, and then byte for byte transparent. A policy file adds allow and deny lists, definition pins, path, URL and read-only SQL argument rules, and names the rule codes that block. Proxies with the same `session` name share that untrusted or sensitive data was read. The hash-chained log holds no arguments or results. Stdio only; no approval prompt.
+- `agent-gateway proxy-init` writes a log-only starter policy. `agent-gateway proxy-test` replays expected decisions, writes SARIF and exits 1 on a difference. `agent-gateway verify` also accepts one decision log.
+- `agent-gateway quick-check` (`quick_check.py`): offline review of MCP client configs and tool lists: plaintext secrets (place and kind, never the value), broad scopes and paths, unpinned packages, tool classes, 2-hop paths, fix list, SARIF, sealed packet.
+- `McpWireProxy.observe_delivered` records a request that a log-only caller delivered after a refusal. Policy decisions are unchanged.
+- Docs: `docs/mcp-proxy.md`, `marketing/delivery-kit.md`. Outreach templates now quote the three current offers. The Drop-In offer states that servers must run over stdio.
+- Tests: `tests/test_stdio_proxy.py`, `tests/test_quick_check.py`.
+
 ## [Unreleased] - classify-tools setup command (23 December 2026)
 
 - `agent-gateway classify-tools` (`agent_gateway/classify_tools.py`): lists one third-party MCP server's tools, from a saved `tools/list` result or a stdio server it starts, suggests a class for each, and stores the reads the operator approves in the registry's `declared_read_tools`. Nothing is stored without a `y` or `--approve`; `--revoke` removes an approval. Policy decisions are unchanged.

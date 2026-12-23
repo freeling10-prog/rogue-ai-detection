@@ -374,6 +374,26 @@ class McpWireProxy:
             data["awaiting_approval"] = True
         return data
 
+    def observe_delivered(self, direction: str, msg: dict) -> None:
+        """Record a request this proxy refused but the caller delivered anyway (log-only).
+
+        Without this its answer would be unmatched and its content never read,
+        so the session's taint would be wrong from then on.
+        """
+        method, params = msg.get("method"), msg.get("params")
+        if method is None or "id" not in msg:
+            return
+        params = params if isinstance(params, dict) else {}
+        try:
+            key = self._key(msg["id"])
+        except WireReject:
+            return
+        if direction == CLIENT_TO_SERVER:
+            tool = str(params.get("name") or "") if method == "tools/call" else _PSEUDO_TOOL.get(str(method), "")
+            self._pending.setdefault(key, _Pending(method=str(method), params=params, tool_name=tool))
+        else:
+            self._server_pending.setdefault(key, str(method))
+
     # --- entry points ---------------------------------------------------------
 
     def handle(self, direction: str, message: Any) -> FilterResult:

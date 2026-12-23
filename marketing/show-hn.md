@@ -2,7 +2,7 @@
 
 Status: **ready to post after the repository is public.** [LICENSE](../LICENSE) is Apache 2.0 and [NOTICE](../NOTICE) is in the tree. Do not submit this post while the GitHub repository is still private. This file has not been posted. Visibility is changed outside this repository.
 
-**Live interactive demo (public, no login):** <https://freeling10-prog.github.io/rogue-ai-detection/> · Source: [github.com/freeling10-prog/rogue-ai-detection](https://github.com/freeling10-prog/rogue-ai-detection) · Book: [alec@room23.net](mailto:alec@room23.net?subject=Book%2048-Hour%20Agentic%20Tool-Boundary%20Audit)
+**Live interactive demo (public, no login):** <https://freeling10-prog.github.io/rogue-ai-detection/> · Source: [github.com/freeling10-prog/rogue-ai-detection](https://github.com/freeling10-prog/rogue-ai-detection) · Book: [alec@room23.net](mailto:alec@room23.net?subject=Book%20MCP%20Quick%20Check)
 
 ## Title
 
@@ -37,7 +37,7 @@ ATLAS technique ids used in the repo (T0051, T0053, T0080, T0086, T0118, mitigat
 
 I want criticism on two design choices: keeping the public honeypot review-only while the insider gateway is allowed to freeze a registered key, and treating "the model quit" as a first-class evaluation outcome instead of only scoring clients that finish the decoy walk.
 
-The tree includes a free GitHub Action (`.github/workflows/atlas-agent-audit.yml`) that runs the offline audit on pull requests; an optional paid 48-hour tool-boundary note for a security reviewer is in `marketing/audit-offer.md` (not a pen-test, and not a certification).
+The tree includes a free GitHub Action (`.github/workflows/atlas-agent-audit.yml`) that runs the offline audit on pull requests; an optional paid MCP config check ($149) for a security reviewer is in `marketing/audit-offer.md` (not a pen-test, and not a certification).
 
 Link: https://github.com/freeling10-prog/rogue-ai-detection
 

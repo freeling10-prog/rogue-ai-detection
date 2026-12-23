@@ -74,6 +74,19 @@ agent-gateway audit ./analyzer-out --out-dir ./audit-report
 
 `pip install -e ./agent-gateway` installs the `agent-gateway` console script and no third-party packages. The policy engine and the MCP wire proxy run on the standard library. The loopback HTTP server (`agent-gateway serve`, `/mcp`) is the optional `http` extra (`flask==3.1.3`). `pip install -e "./agent-gateway[test]"` also installs pytest, Hypothesis, and that extra. The audit PDF writer is pure Python. WeasyPrint and wkhtmltopdf are not required. Non-editable: `pip install ./agent-gateway` from the repository root. The lab registry is `config/agents.json` in a checkout, and `agent_gateway/data/agents.json` inside a wheel.
 
+## Run it in front of an MCP server
+
+`agent-gateway proxy` runs the MCP wire proxy as a program between a client and one stdio server. It is log-only until the policy file names rules to enforce. `proxy-init` writes a starter policy, and `proxy-test` replays expected decisions in CI. Guide, limits and examples: [docs/mcp-proxy.md](../docs/mcp-proxy.md).
+
+```bash
+agent-gateway proxy-init --server crm -- npx -y your-crm-mcp-server@1.2.3 > crm.policy.json
+agent-gateway proxy --policy crm.policy.json -- npx -y your-crm-mcp-server@1.2.3
+```
+
+## Review MCP configs offline
+
+`agent-gateway quick-check --config mcp.json --tools-dir tools --out-dir report` reads client configs and saved `tools/list` results (`tools/<server>.json`) and writes a fix list, tool classes, 2-hop paths, SARIF and a sealed evidence packet. It starts nothing, and reports where a secret is without writing its value. It needs `AGENT_GATEWAY_HMAC_KEY` for the seal. Flags are heuristics: read them before you act on them.
+
 ## Approve a server's read-only tools
 
 After untrusted content, the gateway holds every third-party tool it does not know, lookups included. `classify-tools` lists one server's tools, suggests a class for each, and asks you about the ones that may be reads.

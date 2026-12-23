@@ -8,6 +8,7 @@ Nothing in this folder has been posted or emailed by adding it to the tree. Show
 | --- | --- | --- |
 | Paid offer | Security reviewer at a B2B agent or MCP team | [audit-offer.md](audit-offer.md) |
 | Email and LinkedIn sequence | Generic templates. Company lists stay out of the repo | [outreach-sequence.md](outreach-sequence.md) |
+| How to deliver each offer, email templates, draft terms | You, before the first customer | [delivery-kit.md](delivery-kit.md) |
 | Day 0–7 checklist | Zero-budget week | [7-day-execution-checklist.md](7-day-execution-checklist.md) |
 | Show HN title and post | Hacker News, optional, after the repo is public | [show-hn.md](show-hn.md) |
 | Technical write-up | Reddit, r/LocalLLaMA, optional, after the repo is public | [reddit-localllama.md](reddit-localllama.md) |

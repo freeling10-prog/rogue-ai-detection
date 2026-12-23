@@ -1,4 +1,4 @@
-"""CLI: python -m agent_gateway serve|approve|audit|verify|evaluate-collusion|p3-calibrate|classify-tools|health-check
+"""CLI: python -m agent_gateway serve|approve|audit|verify|evaluate-collusion|p3-calibrate|classify-tools|proxy|proxy-init|proxy-test|quick-check|health-check
 
 ``audit`` reads an agentwatch-analyzer output directory and writes an executive
 HTML report plus a pure-Python text PDF, a scrubbed ``findings.json``, an
@@ -21,6 +21,13 @@ margin. It reads one file, holds nothing, and needs no HMAC key.
 ``classify-tools`` lists one third-party MCP server's tools, suggests a class
 for each, and stores the reads you approve in the registry file. With a
 command after ``--`` it starts that server; it calls no tool.
+
+``proxy`` runs the MCP wire proxy in front of one stdio server, log-only
+unless the policy file enforces rules. ``proxy-init`` prints a starter policy
+for a server and ``proxy-test`` replays expected decisions against one, for CI.
+
+``quick-check`` reviews MCP client configs and tool lists offline and writes
+one sealed report directory. It never prints a secret it finds.
 """
 from __future__ import annotations
 
@@ -102,9 +109,9 @@ def main(argv: list[str] | None = None) -> int:
 
     verify = sub.add_parser(
         "verify",
-        help="Check audit_manifest.json digests and the decision-log hash chain (offline)",
+        help="Check a report directory, or the hash chain of one decision log (offline)",
     )
-    verify.add_argument("audit_dir", type=Path, help="Directory written by `audit`")
+    verify.add_argument("audit_dir", type=Path, help="Directory written by `audit` or `quick-check`, or a .jsonl decision log")
 
     ev = sub.add_parser(
         "evaluate-collusion",
@@ -153,15 +160,42 @@ def main(argv: list[str] | None = None) -> int:
     ct.add_argument("--timeout", type=float, default=60.0, help="Seconds to wait for a started server (default 60)")
     ct.add_argument("--json", action="store_true", help="Print the review as JSON and never ask")
 
+    px = sub.add_parser("proxy", help="Run the MCP proxy in front of a stdio server (log-only by default)",
+                        usage="agent-gateway proxy --policy FILE [--log FILE] [--registry FILE] -- COMMAND [ARG ...]")
+    px.add_argument("--policy", type=Path, required=True, help="Policy file (see proxy-init)")
+    px.add_argument("--log", type=Path, default=None, help="Decision log (default: a new file in the state directory)")
+    px.add_argument("--registry", type=Path, default=None, help="Registry with declared_read_tools (classify-tools)")
+
+    pi = sub.add_parser("proxy-init", help="Print a log-only starter policy that allows and pins today's tools",
+                        usage="agent-gateway proxy-init --server NAME (--tools FILE | -- COMMAND [ARG ...])")
+    pi.add_argument("--server", required=True, help="Name for this server")
+    pi.add_argument("--tools", type=Path, default=None, help="Saved result of an MCP tools/list request")
+    pi.add_argument("--timeout", type=float, default=60.0, help="Seconds to wait for a started server (default 60)")
+
+    pt = sub.add_parser("proxy-test", help="Replay expected decisions against a policy; exit 1 on a difference")
+    pt.add_argument("--policy", type=Path, required=True)
+    pt.add_argument("--tools", type=Path, required=True, help="Saved result of an MCP tools/list request")
+    pt.add_argument("--cases", type=Path, required=True, help="JSON list of cases (see proxy_test.py)")
+    pt.add_argument("--registry", type=Path, default=None)
+    pt.add_argument("--sarif", type=Path, default=None, help="Also write the failures as SARIF 2.1.0")
+
+    qc = sub.add_parser("quick-check", help="Review MCP configs and tool lists offline; write a sealed report")
+    qc.add_argument("--config", type=Path, action="append", required=True,
+                    help="mcp.json or claude_desktop_config.json (repeatable)")
+    qc.add_argument("--tools-dir", type=Path, default=None,
+                    help="Directory with <server name>.json, each the saved result of a tools/list request")
+    qc.add_argument("--out-dir", type=Path, required=True)
+
     sub.add_parser("health-check", help="Print local health path reminder")
 
     argv = list(sys.argv[1:] if argv is None else argv)
     server_command: list[str] = []
-    if argv[:1] == ["classify-tools"] and "--" in argv:
+    if argv[:1] in (["classify-tools"], ["proxy"], ["proxy-init"]) and "--" in argv:
         cut = argv.index("--")
         argv, server_command = argv[:cut], argv[cut + 1:]
     args = p.parse_args(argv)
-    if args.cmd in ("serve", "approve", "audit", "verify", "evaluate-collusion"):
+    if args.cmd in ("serve", "approve", "audit", "verify", "evaluate-collusion", "quick-check") \
+            and not (args.cmd == "verify" and args.audit_dir.is_file()):
         from .capability import hmac_key
 
         try:
@@ -223,8 +257,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(doc, indent=2))
         return 0
     if args.cmd == "verify":
-        from .audit_chain import verify_audit_dir
+        from .audit_chain import verify_audit_dir, verify_chain_file
 
+        if args.audit_dir.is_file():
+            chain = verify_chain_file(args.audit_dir)
+            print(json.dumps(chain.as_dict(), indent=2))
+            return 0 if chain.ok else 1
         res = verify_audit_dir(args.audit_dir)
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
@@ -277,6 +315,42 @@ def main(argv: list[str] | None = None) -> int:
         except (KeyboardInterrupt, EOFError):
             print("\nStopped. Nothing was changed.", file=sys.stderr)
             return 130
+    if args.cmd in ("proxy", "proxy-init", "proxy-test"):
+        from . import classify_tools, proxy_policy
+
+        try:
+            if args.cmd == "proxy":
+                from . import stdio_proxy
+
+                if not server_command:
+                    print("error: give the server command after --", file=sys.stderr)
+                    return 2
+                return stdio_proxy.run(proxy_policy.ProxyPolicy.load(args.policy), server_command,
+                                       log_path=args.log, registry_path=args.registry or default_registry_path())
+            if args.cmd == "proxy-init":
+                if bool(args.tools) == bool(server_command):
+                    print("error: give either --tools FILE or a server command after --", file=sys.stderr)
+                    return 2
+                tools = (classify_tools.load_tools(args.tools) if args.tools
+                         else classify_tools.list_stdio_tools(server_command, args.timeout))
+                print(json.dumps(proxy_policy.starter_policy(args.server, tools), indent=2, ensure_ascii=False))
+                return 0
+            from . import proxy_test
+
+            return proxy_test.main(args.policy, args.tools, args.cases, args.registry or default_registry_path(),
+                                   args.sarif)
+        except (classify_tools.ClassifyError, proxy_policy.PolicyError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    if args.cmd == "quick-check":
+        from . import quick_check
+
+        try:
+            print(json.dumps(quick_check.write_report(args.config, args.tools_dir, args.out_dir), indent=2))
+            return 0
+        except quick_check.QuickCheckError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
     if args.cmd == "health-check":
         print("GET http://127.0.0.1:9100/health")
         return 0

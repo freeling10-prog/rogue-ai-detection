@@ -2,7 +2,7 @@
 
 Three email touches and three LinkedIn touches. The scope and the words you are allowed to use come from [ciso-outreach.md](ciso-outreach.md) and [audit-offer.md](audit-offer.md). Do not commit a company list or a per-company pitch. Send from `alec@room23.net`. Sign as Alec. Do not invent a title, a domain, or a scheduling link.
 
-**Live interactive demo (public, no login):** <https://freeling10-prog.github.io/rogue-ai-detection/> · Source: [github.com/freeling10-prog/rogue-ai-detection](https://github.com/freeling10-prog/rogue-ai-detection) · Book: [alec@room23.net](mailto:alec@room23.net?subject=Book%2048-Hour%20Agentic%20Tool-Boundary%20Audit). This is a real, working GitHub Pages link — you may include it in a touch once the repository is public.
+**Live interactive demo (public, no login):** <https://freeling10-prog.github.io/rogue-ai-detection/> · Source: [github.com/freeling10-prog/rogue-ai-detection](https://github.com/freeling10-prog/rogue-ai-detection) · Book: [alec@room23.net](mailto:alec@room23.net?subject=Book%20MCP%20Quick%20Check). This is a real, working GitHub Pages link — you may include it in a touch once the repository is public.
 
 Do not send [ciso-outreach.md](ciso-outreach.md) as-is. That file is the scope source. This file is the sequence, with the live call to action filled in.
 
@@ -19,7 +19,7 @@ Call to action, in every touch that asks for a reply:
 
 - Offer page in the repo: `marketing/audit-offer.md`
 - Public repo: `https://github.com/freeling10-prog/rogue-ai-detection`
-- Mailto: `mailto:alec@room23.net?subject=Book%2048-Hour%20Agentic%20Tool-Boundary%20Audit`
+- Mailto: `mailto:alec@room23.net?subject=Book%20MCP%20Quick%20Check`
 
 They can reply with a tool inventory (names and argument shapes, no secrets, no customer payloads).
 
@@ -30,9 +30,9 @@ Standing rules for every touch. If a sentence conflicts with these, delete the s
 - Freeze only registered lab keys, for 15 minutes. Unregistered keys are not frozen.
 - The only real-model catch rate you may quote is **2 of 13**, labeled as our loopback archive. Do not put it in a subject line. Do not turn it into a percentage.
 - ATLAS mappings are approximate. Not a certification.
-- Lab figures you may quote, as same-author lab checks only: the test suite currently passes 1,250 tests; **57/57** collusion defence checks; **0** false denials in **750** benign decisions. Never pool them with 2 of 13 and never present them as a detection rate for the recipient. Do not quote a decision-time figure.
+- Lab figures you may quote, as same-author lab checks only: **57/57** collusion defence checks; **0** false denials in **750** benign decisions. Never pool them with 2 of 13 and never present them as a detection rate for the recipient. Do not quote a decision-time figure.
 - Not a penetration test, not a red team of their customers, and not a statement that they pass ATLAS, OWASP, NIST, SOC 2, or ISO.
-- No scare copy and no deadline copy. Price is $1,800 for a Tool Inventory Review, $4,500 for the fixed note, or $6,500 with instrumentation. Add-ons are on `marketing/audit-offer.md`; do not lead with them. Instrumentation is a lab gateway pass plus an offline analyzer pass on an authorized log they supply.
+- No scare copy and no deadline copy. Lead with the $149 MCP Quick Check. The $950 MCP Server Security Review and the $1,500 Agent-Gateway Guardrail Drop-In are on `marketing/audit-offer.md`; name them only if the reader builds an MCP server or asks for enforcement.
 
 ## Email
 
@@ -40,7 +40,7 @@ Wait about three days between touches. Stop when they reply or when they decline
 
 ### Touch 1 — the question
 
-Subject: 48-hour agent tool-boundary audit before your enterprise security review
+Subject: What can your agent's MCP tools still do after reading a web page?
 
 Alternate subject: What your enterprise reviewer will ask about agent tool calls
 
@@ -50,7 +50,7 @@ Enterprise reviews of agent products ask a concrete question: after the model re
 
 I saw {{public_detail}} at {{company}}. {{role_hook}}
 
-I run a 48-hour Agentic Tool-Boundary Audit for that review. The clock starts when I have the tool list, not when this email arrives. You get a short written note a security reviewer can read. The price is $1,800 for a one-page inventory review, $4,500 for the full note, or $6,500 if you also want a lab gateway pass and an offline pass on an authorized log you supply. The lab gateway stays on 127.0.0.1. I do not install anything on your network, and I do not take production credentials.
+I answer that with a fixed-fee MCP Quick Check: $149, delivered 48 hours after a usable config arrives. You send up to 5 MCP server configs and their tool lists, secrets removed. You get each tool classed as read, write, send or credential use, the paths from outside text to a send or a write, and a one-page fix list. I do not install anything on your network, and I do not take credentials.
 
 The one-page scope is `marketing/audit-offer.md` in https://github.com/freeling10-prog/rogue-ai-detection. It lists what is out of scope, including penetration tests and any "pass" claim.
 
@@ -61,21 +61,23 @@ alec@room23.net
 
 ### Touch 2 — what the note will and will not say
 
-Subject: What the 48-hour note includes, and what it will not say
+Subject: What the MCP Quick Check includes, and what it will not say
 
 Hello {{first_name}},
 
-A short follow-up on the tool-boundary note for {{company}}.
+A short follow-up on the MCP Quick Check for {{company}}.
 
-In the 48 hours after the tool list arrives, the note:
+Within 48 hours of a usable config, the report:
 
-- Classes each tool as external read, internal read, write, send, or credential use, and marks where untrusted text can reach a send, a write, or a credential tool.
-- Says which of those calls the lab gateway would hold for a person. A registered lab key can be frozen for 15 minutes. An unregistered key is not frozen. The note says that in those words.
-- Maps findings to ATLAS ids and labels every mapping approximate. It does not say {{company}} passes ATLAS, OWASP, NIST, or a customer's questionnaire.
+- Classes each tool as read, write, send or credential use, and lists where outside text can reach a private read and then a send or a write.
+- Flags secrets in plain text, broad scopes, and packages that are not pinned to a version. It says where a secret is, never what it is.
+- Gives a one-page fix list, top five first, and a fingerprint of each tool so you can see when one changes.
 
-The $6,500 tier adds a lab gateway pass on the tool list and, if you supply an authorized access log, an offline analyzer pass. Beacon, tool-hijack, and timing rules are not available from a normal access log. The note says which rules the log cannot support.
+It is a review of what the configs allow. It does not say {{company}} passes ATLAS, OWASP, NIST, or a customer's questionnaire.
 
-I do not deploy a honeypot on your network. The copy and the price are on `marketing/audit-offer.md`. Reply to this thread, or use mailto:alec@room23.net?subject=Book%2048-Hour%20Agentic%20Tool-Boundary%20Audit. A tool inventory in the reply is enough to start the clock once you say which tier you want.
+A sample report for a fictional vendor: https://freeling10-prog.github.io/rogue-ai-detection/sample_proof_packet.html
+
+The full scope and the price are on `marketing/audit-offer.md`. Reply to this thread, or use mailto:alec@room23.net?subject=Book%20MCP%20Quick%20Check. Your configs and tool lists in the reply are enough to start.
 
 Alec
 alec@room23.net
@@ -90,7 +92,7 @@ Alternate subject: Agent hand-offs and encoded leaks: a sample report from our s
 
 Hello {{first_name}},
 
-A short follow-up on the tool-boundary note for {{company}}, with something you can inspect instead of take on trust.
+A short follow-up on the MCP Quick Check for {{company}}, with something you can inspect instead of take on trust.
 
 For Apart Research's AI collusion research sprint we pointed our open-source gateway at three ways agents can coordinate past a content filter: side channels, delegation laundering (a restricted agent handing work to a clean peer), and split or encoded leaks. Two things to open:
 
@@ -99,20 +101,20 @@ For Apart Research's AI collusion research sprint we pointed our open-source gat
 
 In that run, 57 of 57 collusion defence checks passed, and 750 benign decisions had 0 false denials. Those are our own lab scenarios on one machine, not a benchmark and not a measure of {{company}}'s stack. The command that produced them is on the site if you want to run it yourself.
 
-{{role_hook}} If useful, the $1,800 Tier 1 diagnostic produces the same style of report for the tool list and MCP servers you choose to share. Reply with tool names and argument shapes (no secrets), or use mailto:alec@room23.net?subject=Book%2048-Hour%20Agentic%20Tool-Boundary%20Audit. Not a penetration test, and nothing is installed on your network.
+{{role_hook}} If useful, the $149 MCP Quick Check reviews the MCP configs and tool lists you choose to share. Reply with them (no secrets), or use mailto:alec@room23.net?subject=Book%20MCP%20Quick%20Check. Not a penetration test, and nothing is installed on your network.
 
 Alec
 alec@room23.net
 
 ### Touch 3 — close the loop
 
-Subject: Closing the loop on the tool-boundary note
+Subject: Closing the loop on the MCP Quick Check
 
 Hello {{first_name}},
 
-I will stop after this note unless you want the audit.
+I will stop after this note unless you want the check.
 
-If you do, reply with the tool names and argument shapes (no secrets), where untrusted text can enter, and whether you want the $1,800 inventory review, the $4,500 list-only note, or the $6,500 note with instrumentation. Scope and the out-of-scope list: `marketing/audit-offer.md` in https://github.com/freeling10-prog/rogue-ai-detection.
+If you do, reply with up to 5 MCP server configs and their tool lists, secrets removed. It is $149, fixed, 48 hours from a usable config. Scope and the out-of-scope list: `marketing/audit-offer.md` in https://github.com/freeling10-prog/rogue-ai-detection.
 
 If the timing is wrong, no reply needed.
 
@@ -127,7 +129,7 @@ Connect only where you have a real public page for {{company}}. Keep the connect
 
 Keep `{{public_detail}}` to a few words here. A full clause will break the 200-character cap.
 
-{{first_name}}, I read {{company}}'s public note on {{public_detail}}. I write a 48-hour agent tool-boundary note for security reviewers. One-page scope if useful. — Alec
+{{first_name}}, I read {{company}}'s public note on {{public_detail}}. I check what an agent's MCP tools can still do after reading outside text. Scope if useful. — Alec
 
 ### Touch 2 — after they accept
 
@@ -135,11 +137,11 @@ Hello {{first_name}},
 
 Thanks for connecting. {{role_hook}}
 
-The offer is a written note, not a pen-test and not a certification. $1,800 for a one-page inventory review, $4,500 for the full note on a tool list, or $6,500 if you also want the lab gateway and an offline pass on a log you are allowed to share. The lab stays on 127.0.0.1.
+The offer is a written check of up to 5 MCP server configs, $149, 48 hours from a usable config. Not a pen-test and not a certification. Nothing is installed on your side.
 
 Page: `marketing/audit-offer.md` in https://github.com/freeling10-prog/rogue-ai-detection
 
-Or email alec@room23.net with the subject "Book 48-Hour Agentic Tool-Boundary Audit". You can reply with the tool inventory.
+Or email alec@room23.net with the subject "Book MCP Quick Check". You can reply with the configs and tool lists.
 
 Alec
 

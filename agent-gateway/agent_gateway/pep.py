@@ -118,12 +118,12 @@ from collections import deque
 from itertools import count as _count
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from . import approve, capability
 from .approval_webhook import build_approval_payload, consume_approve_once, deliver_webhook
 from .audit_chain import ChainWriter
-from .deobfuscate import DeobfuscationGuard, iter_strings, secret_candidates
+from .deobfuscate import WINDOW_CHARS, DeobfuscationGuard, iter_strings, secret_candidates
 from .egress_uri_guard import DEFAULT_LAB_ALLOW, inspect_arguments
 from .encoded_secret_coverage import EncodedSecretCoverage
 from .side_channel_guard import SideChannelGuard, SideChannelPolicy
@@ -579,6 +579,27 @@ def is_outbound_event(tool_name: str, eclass: str, args: dict, destination: Opti
     return (eclass != EGRESS_INTERNAL_READ
             or mcp_read_is_egress(tool_name, destination, core_names)
             or sink_stage(tool_name, eclass, args) == EXTERNAL_SINK)
+
+
+def _window_batches(envelope: dict[str, list[str]]) -> Iterator[list[str]]:
+    """The envelope's strings in groups that fit one de-obfuscation window. Nothing is left out.
+
+    Each group starts with the end of the one before, so a value that straddles
+    two groups is still seen whole.
+    """
+    carry = 128
+    batch: list[str] = []
+    size = 0
+    for values in envelope.values():
+        for value in values:
+            if batch and size + len(value) > WINDOW_CHARS:
+                yield batch
+                batch = ["".join(batch)[-carry:]]
+                size = len(batch[0])
+            batch.append(value)
+            size += len(value)
+    if batch:
+        yield batch
 
 
 class PolicyEngine:
@@ -1742,6 +1763,69 @@ class PolicyEngine:
         return self._allow(sess, step, tool_name, args, eclass, constrained=constrained)
 
     # --- Multi-agent delegation, argument class -----------------------------------
+
+    def scan_envelope(self, session_id: str, tool_name: str, envelope: dict[str, list[str]]) -> Optional[dict]:
+        """Leak check for wire text the gate does not see as tool arguments.
+
+        An MCP message carries more than ``params.arguments``: ``_meta``,
+        ``inputResponses``, ``requestState``, cursors, ids, a client's reply to
+        an elicitation. ``envelope`` is that text as ``{field: [strings]}``. The
+        watermark, de-obfuscation, and encoded-coverage guards run on it. The
+        temporal accumulator does not: it protects every string of a sensitive
+        result, ``"text"`` and ``"1"`` included, which per-request metadata always
+        contains. Returns a denial, or None and records the text as sent.
+
+        ``tool_name`` is logged, so it must not be unchecked text from the client.
+        Call this before ``evaluate_call``, so a refusal consumes no approval token
+        and charges no budget. If that call is then refused, the text stays
+        recorded: this can overstate what left, never understate it. An OOB
+        approval binds the arguments only, so it does not release this check.
+        """
+        sess = self.sessions.get(session_id)
+        if sess is None or not envelope:
+            return None
+        hit: Optional[tuple[str, int, str, dict]] = None
+        if self.canary.has_canaries(session_id):
+            prov = self.canary.scan_outbound(session_id, envelope)
+            if prov is not None:
+                hit = ("canary_watermark_exfil", -32037, f"canary:{prov.origin_tool_name}", prov.as_dict())
+        if hit is None and self.deob.has_secrets(session_id):
+            # The window keeps only its tail, so long text is also judged batch by batch.
+            leak = self.deob.scan(session_id, tool_name, envelope, channel="envelope:")
+            for batch in _window_batches(envelope) if leak is None else ():
+                leak = self.deob.scan(session_id, tool_name, {"batch": batch}, channel="batch:")
+                if leak is not None:
+                    break
+            if leak is not None:
+                hit = ("deobfuscated_exfil_detected", -32031, f"deobfuscate:{leak.form}", leak.as_dict())
+        staged = None
+        if hit is None and self.coverage.has_secrets(session_id):
+            cov, staged = self.coverage.scan(session_id, envelope)
+            if cov is not None:
+                hit = ("encoded_secret_coverage", ENCODED_SECRET_COVERAGE, f"coverage:{cov.rule}", cov.as_dict())
+        if hit is None:
+            self.deob.commit(session_id, tool_name, envelope, channel="envelope:")
+            if staged is not None and staged.contributions:
+                # Shared with the argument window, so a value split between the two
+                # adds up. An empty entry would only push real ones out.
+                self.coverage.commit(staged)
+            return None
+        kind, code, source, detail = hit
+        finding = {"kind": kind, "session_id": session_id, "step": sess.step_index, "tool": tool_name,
+                   "channel": "mcp_envelope", **detail}
+        self.findings.append(finding)
+        self._alert(kind, finding)
+        self._taint(sess, kind, source_id=source)
+        frozen = self._freeze_root(sess.agent_key, kind)  # same consequence as the argument path
+        # No text from the message goes in the record: a field name can be the secret too.
+        out = self._deny(sess, sess.step_index, tool_name, {}, kind, code, atlas="AML.T0086")
+        out["channel"] = "mcp_envelope"
+        out["frozen_agents"] = frozen
+        return self._attach_capability(session_id, out)
+
+    def envelope_leaves(self, tool_name: str, arguments: dict, destination: str) -> bool:
+        """True when a gated call's message crosses the trust boundary."""
+        return self._is_outbound_event(tool_name, egress_class(tool_name), arguments, destination)
 
     def _tool_class(self, tool_name: str) -> str:
         return toxic_combinations.tool_class({"name": tool_name})

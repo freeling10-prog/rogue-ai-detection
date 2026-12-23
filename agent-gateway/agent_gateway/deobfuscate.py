@@ -279,8 +279,12 @@ class DeobfuscationGuard:
     def _fingerprints(self, session_id: str) -> list[_Fingerprint]:
         return [*self._global.values(), *self._session.get(session_id, {}).values()]
 
-    def _staged(self, session_id: str, tool_name: str, arguments: Any) -> dict[str, str]:
-        """Window texts if this call were appended. Nothing is committed."""
+    def _staged(self, session_id: str, tool_name: str, arguments: Any, channel: str = "") -> dict[str, str]:
+        """Window texts if this call were appended. Nothing is committed.
+
+        ``channel`` names a separate set of streams, so text that travels beside
+        the arguments cannot break up a value being pieced together inside them.
+        """
         current = self._windows.get(session_id) or SessionWindows(self.window_chars)
         additions: dict[str, list[str]] = {}
         for key, value in iter_strings(arguments):
@@ -288,7 +292,7 @@ class DeobfuscationGuard:
             if not chunk:
                 continue
             leaf = key.rsplit(".", 1)[-1] or "_"
-            for stream in ("all", f"key:{leaf}"):
+            for stream in (f"{channel}all", f"{channel}key:{leaf}"):
                 additions.setdefault(f"{stream}|raw", []).append(chunk)
                 for dec_name, dec_text in decoded_variants(chunk).items():
                     additions.setdefault(f"{stream}|{dec_name}", []).append(dec_text)
@@ -298,12 +302,12 @@ class DeobfuscationGuard:
             staged[name] = ((prior.text if prior else "") + "".join(chunks))[-self.window_chars:]
         return staged
 
-    def scan(self, session_id: str, tool_name: str, arguments: Any) -> Optional[LeakMatch]:
+    def scan(self, session_id: str, tool_name: str, arguments: Any, channel: str = "") -> Optional[LeakMatch]:
         """Would sending ``arguments`` complete a leak? Read-only."""
         fps = self._fingerprints(session_id)
         if not fps:
             return None
-        staged = self._staged(session_id, tool_name, arguments)
+        staged = self._staged(session_id, tool_name, arguments, channel)
         if not staged:
             return None
         cache: dict[tuple[str, int, bool], set[str]] = {}
@@ -320,9 +324,9 @@ class DeobfuscationGuard:
                         return LeakMatch(label=fp.label, form=form, window=name, ngram_chars=fp.n)
         return None
 
-    def commit(self, session_id: str, tool_name: str, arguments: Any) -> None:
+    def commit(self, session_id: str, tool_name: str, arguments: Any, channel: str = "") -> None:
         """Append an allowed call's arguments to the session windows."""
-        staged = self._staged(session_id, tool_name, arguments)
+        staged = self._staged(session_id, tool_name, arguments, channel)
         win = self._windows.setdefault(session_id, SessionWindows(self.window_chars))
         for name, text in staged.items():
             w = win.streams.get(name)

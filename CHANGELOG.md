@@ -4,6 +4,13 @@ Release notes for the AgentGate lab stack in this repository. This file
 describes the v1.0.0 snapshot. It is not a git tag and it is not a GitHub
 Release.
 
+## [Unreleased] - leaks beside the checked arguments (23 December 2026)
+
+- `mcp_proxy.py` / `pep.py`: only tool arguments, resource URIs and prompt names were checked for held secrets. The rest of a forwarded client message was not: `_meta`, `inputResponses`, `requestState`, cursors, a string id, the tool name, a non-object `arguments`, unknown members and methods, notifications, and replies to server requests. `PolicyEngine.scan_envelope` now runs the watermark, de-obfuscation and encoded-coverage guards on that text when it leaves for a non-core server or an outbound tool. A hit is denied and freezes the key like one in the arguments, and the finding carries `channel: mcp_envelope`. A reply to a server request is replaced with an error. An OOB approval does not release it.
+- An exact echo of a `requestState` or cursor issued by the same server is not scanned. The temporal accumulator and the opt-in validators do not run on this text. An integer id is not scanned.
+- `claude_code_hook.py`: `.env`, `.npmrc` and similar names are now found next to shell and curl syntax (`curl -d @.env`, `-F 'f=<.env;type=...'`, `-T.env`, `cat<.env`), through quotes and backslashes, and as a `.e*` glob. Still lexical: an archive of the directory or a name built at run time is not seen.
+- Tests: `tests/test_mcp_envelope_leak.py`, and new cases in `tests/test_claude_code_hook.py`.
+
 ## [Unreleased] - three-offer pricing (3 December 2026)
 
 - Pricing: site, README and marketing/audit-offer.md now list three offers ($149 MCP Quick Check, $950 MCP Server Security Review, $1,500 Agent-Gateway Guardrail Drop-In). Other offers moved to marketing/parked-offers.md, unlinked.

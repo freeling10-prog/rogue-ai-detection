@@ -44,8 +44,9 @@ Implements ATLAS mitigation **AML.M0030** (Restrict Tool Invocation on Untrusted
 23. **Cross-session file labels** (`fs_label_store.py`, Predicate T) — (confidentiality, integrity) labels committed for a workspace root are appended to a hash-chained sidecar and loaded by the next session, including shell redirections. With `real_root` bound, a regular file is keyed by dev, inode, size, mtime, and SHA-256; a post-epoch file with no record is UNTRUSTED. Reading an UNTRUSTED file taints the session so the existing egress hold applies. This does not freeze a key. The state directory is trusted storage; residuals are in the changelog and DESIGN.md section 6.
 24. **Encoded secret coverage** (`encoded_secret_coverage.py`, -32084) — every registered secret of 16+ characters that holds a digit is kept as salted digests of its digit-anchored 4-grams under all 26 letter shifts and reversal. Outbound argument leaves are viewed raw, URL-unquoted, base64 (4 offsets), hex, char-code runs, and digit words; the session's covered positions over the last 64 released calls are summed per secret. Reaching 35% of the secret's countable positions, with a floor of 12 characters, denies the call (`encoded_secret_coverage`, approximate AML.T0086) and freezes the key. Only released calls count. Known limits, measured not proven: a key with few digits has few countable grams, a split under 4 characters per piece is not seen, and transforms outside the listed views (compression, encryption, synonyms) are not covered. The paragraph benchmark (`benchmarks/coverage_false_blocks.py`) measured 2/300 benign sessions blocked at window 64.
 25. **Post-taint send split** — a tainted session that holds nothing protected (no sensitive read, no session secret, no live D/Z pin, no charging P3 ledger) may still send to `PepConfig.trusted_recipient_domains` / `trusted_egress_hosts`. Every recipient and URL argument, including recipients under other names, must be trusted; anything else is held with -32020 `post_taint_outbound_gated` and `reason: untrusted_destination`. Protected sessions keep the old hold unchanged. Empty lists (the default) relax nothing.
-26. **Declared reads** — an operator can list a third-party lookup tool in `PepConfig.declared_reads` or the registry's `declared_read_tools` (server, tool, schema sha256, allowed argument names). On a tainted, unprotected, undelegated session the call is treated as an internal read only if the server is non-core, the pin matches the declared digest and has not drifted, the tool is not known as a send, and every argument is declared. Arguments still go through the outbound content guards (PR #43's read-egress path), and the result taints. Each call is logged with `declared_read`, `static_egress_class`, and `effective_egress_class`.
+26. **Declared reads** — an operator can list a third-party lookup tool in `PepConfig.declared_reads` or the registry's `declared_read_tools` (server, tool, schema sha256, allowed argument names). On a tainted, unprotected, undelegated session the call is treated as an internal read only if the server is non-core, the pin matches the declared digest and has not drifted, the tool is not known as a send, and every argument is declared. Arguments still go through the outbound content guards (PR #43's read-egress path), and the result taints. Each call is logged with `declared_read`, `static_egress_class`, and `effective_egress_class`. `agent-gateway classify-tools` fills in the registry entries (see below).
 27. **P3 auto-attach** — `PepConfig.p3_auto_attach` is `log` (default), `enforce`, or `off`. On a session's first secret read, `log` attaches a separate shadow ledger that never holds and records `p3_would_hold` and `P3_WOULD_HOLD` findings; `enforce` attaches the real leakage ledger after the triggering call settles.
+28. **MCP envelope leak check** (`PolicyEngine.scan_envelope`, called by `mcp_proxy.py`) — text in a client message outside the gated arguments (`_meta`, `inputResponses`, `requestState`, cursors, string ids, tool names, notifications, replies to server requests) is checked for held secrets before it goes to a non-core server or an outbound tool. Same denial and freeze as items 13, 21 and 24, with `channel: mcp_envelope`. An exact echo of a `requestState` or cursor from the same server is exempt. It is a leak check only: server requests embedded in an `input_required` result are not gated like `sampling/createMessage` or `elicitation/create`.
 
 ## Quick start (loopback)
 
@@ -72,6 +73,26 @@ agent-gateway audit ./analyzer-out --out-dir ./audit-report
 ```
 
 `pip install -e ./agent-gateway` installs the `agent-gateway` console script and no third-party packages. The policy engine and the MCP wire proxy run on the standard library. The loopback HTTP server (`agent-gateway serve`, `/mcp`) is the optional `http` extra (`flask==3.1.3`). `pip install -e "./agent-gateway[test]"` also installs pytest, Hypothesis, and that extra. The audit PDF writer is pure Python. WeasyPrint and wkhtmltopdf are not required. Non-editable: `pip install ./agent-gateway` from the repository root. The lab registry is `config/agents.json` in a checkout, and `agent_gateway/data/agents.json` inside a wheel.
+
+## Approve a server's read-only tools
+
+After untrusted content, the gateway holds every third-party tool it does not know, lookups included. `classify-tools` lists one server's tools, suggests a class for each, and asks you about the ones that may be reads.
+
+```bash
+# start a stdio server, list its tools, stop it (no tool is called)
+agent-gateway classify-tools --server crm -- npx -y your-crm-mcp-server
+# or use the saved result of a tools/list request (HTTP servers, offline review)
+agent-gateway classify-tools --server crm --tools ./tools.json
+# without questions; --revoke TOOL undoes it
+agent-gateway classify-tools --server crm --tools ./tools.json --approve crm_lookup_contact
+```
+
+- Approvals go to `declared_read_tools` in the registry file (`--registry`, default as for `serve`). Restart the gateway to use them. `--server` must be the name the gateway is given for that server.
+- A suggestion is a guess from the tool's name, text and arguments, which the server wrote. It is never applied by itself: only your `y` or `--approve` is stored. A server's `readOnlyHint` can lower a suggestion, not raise it.
+- An approval holds for one definition (name, description, input schema) and its listed arguments. If the server changes them, the tool is held again until you approve it again. Approved reads are still held once the session has read a secret (item 26).
+- Only the read class has an effect. Tools shown as `write`, `send` or `sensitive_read` stay held as writes, and tools the gateway refuses cannot be approved.
+- `--max-tools` and `--profile` match the review to a gateway whose `max_tools_per_server` or `mcp_server_profiles` you changed. By default a server's tools past the 32nd are refused.
+- Starting a server runs that program with your environment. It is not sandboxed.
 
 ## Executive audit report
 

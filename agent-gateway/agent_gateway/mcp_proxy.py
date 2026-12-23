@@ -48,6 +48,14 @@ Intercepted methods:
   notifications are scanned the same way. A result or error whose id is not
   the canonical id of an in-flight request is not forwarded.
 
+Everything else the client sends is checked too. ``evaluate_call`` judges tool
+arguments, a resource URI, or a prompt name; the rest of the forwarded message
+(``_meta``, ``inputResponses``, ``requestState``, cursors, a string id, a tool
+name, unknown members, replies to server requests, notifications) goes through
+``PolicyEngine.scan_envelope`` when it leaves for a non-core server or an
+outbound tool. A held secret found there is refused like one in the arguments.
+An exact echo of a ``requestState`` or cursor this server issued is not scanned.
+
 JSON-RPC ids are null, string, or int, with no coercion between those forms.
 ``"7"``, ``7``, and ``7.0`` are not the same id. ``handle_line`` parses with
 ``loads_strict`` (the Flask ``/mcp`` parser): a leading BOM, duplicate object
@@ -100,10 +108,30 @@ _UNTRUSTED_RESULTS = frozenset({
     "resources/read", "resources/list", "resources/subscribe", "resources/templates/list",
     "prompts/get", "prompts/list",
 })
+# Method names that carry no caller-chosen text. Any other name is scanned with the message.
+KNOWN_CLIENT_METHODS = INTERCEPTED_METHODS | frozenset({
+    "initialize", "ping", "completion/complete", "logging/setLevel", "resources/templates/list",
+    "resources/unsubscribe", "server/discover", "subscriptions/listen",
+    "notifications/initialized", "notifications/cancelled", "notifications/progress",
+    "notifications/roots/list_changed",
+})
 _PSEUDO_TOOL = {"resources/read": "mcp.resources/read", "prompts/get": "mcp.prompts/get"}
 # -32077 is Predicate C (CAUSALITY_LAUNDERING_DENIED) on main. Elicitation
 # keeps its own code so a held server request is not reported as causality.
 ERR_ELICITATION = -32081
+# requestState and cursor values a server issued, remembered as digests.
+MAX_ISSUED = 256
+# Longer strings are cut into overlapping slices the leak guards read in full.
+SLICE_CHARS = 3840  # leaves room for the carry-over in ``pep._window_batches``
+SLICE_OVERLAP = 256
+# Member names every message carries. As text they would only be noise in the leak windows.
+PLAIN_KEYS = frozenset({
+    "id", "method", "params", "result", "error", "name", "version", "title", "uri", "cursor", "_meta",
+    "arguments", "inputResponses", "requestState", "progressToken", "traceparent", "tracestate", "baggage",
+    "action", "content", "type", "text", "role", "model", "message", "code", "data",
+    "io.modelcontextprotocol/protocolVersion", "io.modelcontextprotocol/clientInfo",
+    "io.modelcontextprotocol/clientCapabilities", "io.modelcontextprotocol/logLevel",
+})
 
 
 class WireReject(Exception):
@@ -170,6 +198,31 @@ def tool_digest(tool: dict) -> str:
     return hashlib.sha256(canonical(pinned)).hexdigest()
 
 
+def wire_text(obj: Any) -> dict[str, list[str]]:
+    """Every string, number, and unusual object key in ``obj``, grouped by nearest key.
+
+    Iterative, so there is no nesting depth past which a value goes unseen.
+    """
+    out: dict[str, list[str]] = {}
+    stack: list[tuple[str, Any]] = [("_", obj)]
+    while stack:
+        name, value = stack.pop()
+        if isinstance(value, dict):
+            for key, sub in reversed(list(value.items())):
+                stack.append((str(key), sub))
+                if key not in PLAIN_KEYS:
+                    stack.append(("(key)", str(key)))
+        elif isinstance(value, (list, tuple)):
+            stack.extend((name, item) for item in reversed(value))
+        elif isinstance(value, str):
+            step = SLICE_CHARS - SLICE_OVERLAP
+            for start in range(0, max(len(value) - SLICE_OVERLAP, 1), step) if value else ():
+                out.setdefault(name, []).append(value[start:start + SLICE_CHARS])
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            out.setdefault(name, []).append(str(value))
+    return out
+
+
 def error_response(rid: Any, code: int, message: str, data: Optional[dict] = None) -> dict:
     err: dict[str, Any] = {"code": int(code), "message": message}
     if data:
@@ -221,6 +274,7 @@ class McpWireProxy:
         self._pin_complete = False
         self._pending: dict[str, _Pending] = {}
         self._server_pending: dict[str, str] = {}
+        self._issued: dict[str, None] = {}
 
     # --- helpers --------------------------------------------------------------
 
@@ -264,6 +318,52 @@ class McpWireProxy:
         else:
             new_params.pop("_meta", None)
         return {**msg, "params": new_params}
+
+    # --- text beside the gated arguments ----------------------------------------
+
+    @staticmethod
+    def _issued_key(field_name: str, value: str) -> str:
+        return hashlib.sha256(f"{field_name}|{value}".encode("utf-8", "surrogatepass")).hexdigest()
+
+    def _note_issued(self, result: Any) -> None:
+        """Remember the opaque values this server hands out for the client to echo."""
+        if not isinstance(result, dict):
+            return
+        for source, echoed_as in (("requestState", "requestState"), ("nextCursor", "cursor")):
+            value = result.get(source)
+            if isinstance(value, str) and value:
+                key = self._issued_key(echoed_as, value)
+                self._issued.pop(key, None)
+                self._issued[key] = None
+                while len(self._issued) > MAX_ISSUED:
+                    self._issued.pop(next(iter(self._issued)))
+
+    def _envelope(self, msg: dict, judged: tuple[str, ...] = ()) -> dict[str, list[str]]:
+        """Text in a client message that ``evaluate_call`` is not given.
+
+        ``judged`` names the ``params`` members it is given. An exact echo of a
+        ``requestState`` or cursor from this same server is left out: the server
+        already has those bytes, and long opaque blobs match by chance.
+        """
+        rest = {k: v for k, v in msg.items() if k not in ("jsonrpc", "params")}
+        if rest.get("method") in KNOWN_CLIENT_METHODS:
+            del rest["method"]
+        if not isinstance(rest.get("id"), str):
+            rest.pop("id", None)
+        params = msg.get("params")
+        if isinstance(params, dict):
+            params = {
+                k: v for k, v in params.items() if k not in judged
+                and not (k in ("requestState", "cursor") and isinstance(v, str)
+                         and self._issued_key(k, v) in self._issued)
+            }
+        return wire_text([rest, params])
+
+    def _scan_envelope(self, msg: dict, label: str, judged: tuple[str, ...] = ()) -> Optional[dict]:
+        out = self.engine.scan_envelope(self.session_id, label, self._envelope(msg, judged))
+        if out is not None:
+            self._track(out)
+        return out
 
     @staticmethod
     def _deny_data(out: dict) -> dict:
@@ -349,6 +449,12 @@ class McpWireProxy:
                 return FilterResult("invalid", reply=[error_response(None, ERR_INVALID, "response missing id")])
             if self._server_pending.pop(self._key(rid), None) is None:
                 return FilterResult("unmatched", reply=[error_response(rid, ERR_INVALID, "unmatched response id")])
+            if not self.is_core_server:
+                held = self._scan_envelope(msg, "mcp.client_response")
+                if held is not None:
+                    # The server is waiting on this id: it gets an error, not the content.
+                    return FilterResult("withheld", forward=[error_response(rid, held["code"], "response withheld")],
+                                        detail=held)
             return FilterResult("pass", forward=[msg])
         params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
         if has_id and self._key(rid) in self._pending:
@@ -356,6 +462,11 @@ class McpWireProxy:
         if method in GATED_CLIENT_METHODS:
             return self._gate_client_call(msg, method, params)
         release_at = None
+        if not self.is_core_server:
+            held = self._scan_envelope(self._strip_meta(msg), "mcp.passthrough")
+            if held is not None:
+                reply = error_response(rid, held["code"], held["message"], self._deny_data(held))
+                return FilterResult("deny", reply=[reply] if has_id else [], detail=held)
         if not self.is_core_server and self.engine.leakage_attached(self.session_id):
             charged, release_at = self._charge_passthrough(method, params, rid if has_id else None)
             if charged is not None:
@@ -387,6 +498,17 @@ class McpWireProxy:
                 return FilterResult("deny", reply=[reply] if rid is not None else [], detail=drift)
         forwarded = self._strip_meta(msg)
         params_out = forwarded.get("params") if isinstance(forwarded.get("params"), dict) else {}
+        if not self.is_core_server or self.engine.envelope_leaves(tool, arguments, self.destination):
+            judged = ("uri",) if method == "resources/read" else tuple(
+                k for k in ("arguments",) if isinstance(params.get(k), dict))
+            if method == "prompts/get":
+                judged += ("name",)
+            # A name the server never listed is unchecked client text: do not log it.
+            label = tool if method != "tools/call" or tool in self.pins else "mcp.tools/call"
+            held = self._scan_envelope(forwarded, label, judged)
+            if held is not None:
+                reply = error_response(rid, held["code"], held["message"], self._deny_data(held))
+                return FilterResult("deny", reply=[reply] if "id" in msg else [], detail=held)
         payload = json.dumps(params_out, sort_keys=True, separators=(",", ":"),
                              ensure_ascii=False).encode("utf-8")
         out = self.engine.evaluate_call(
@@ -443,6 +565,7 @@ class McpWireProxy:
         if pending is None:
             # Different id spelling ("7" vs 7) is not a match and is not forwarded.
             return FilterResult("unmatched", reply=[error_response(rid, ERR_INVALID, "unmatched response id")])
+        self._note_issued(msg.get("result"))
         if pending.method == "tools/list" and "result" in msg:
             return self._scan_delivery(self._on_tools_list(msg), "tools/list")
         decision = "pass"

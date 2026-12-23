@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
 import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -46,6 +48,12 @@ SENSITIVE_PATH_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"(^|/)etc/(shadow|sudoers)$"),
 )
 
+ENV_TEMPLATES = (".env.example", ".env.sample", ".env.template")
+_ENV_GLOB_NAMES = (".env", ".env.local", ".env.production", ".env.development")
+# Characters that can sit directly against a file name in a shell word.
+_TOKEN_SPLIT_RE = re.compile(r"[\s=:@;,|&<>()`\"']+")
+_ATTACHED_OPTION_RE = re.compile(r"^-[A-Za-z](?=[.~/$])")
+
 DESTRUCTIVE_SHELL_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("SHELL_DESTRUCTIVE_RM", re.compile(r"\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|--recursive)\s+(/|~|\$HOME|\.\.)\b")),
     ("SHELL_EXFIL_SUBSHELL", re.compile(r"\b(curl|wget|nc|ncat|scp)\b.*(\$\(|`|\bprintenv\b|\benv\b|\.env\b)")),
@@ -72,6 +80,31 @@ def _extract_strings(obj: Any) -> List[str]:
         for item in obj:
             out.extend(_extract_strings(item))
     return out
+
+
+def _references_credential_file(command: str) -> bool:
+    """True when any file name in ``command`` is a protected one.
+
+    The path patterns are anchored to a whole path, so they are tried on each
+    name in the command, as written and with shell quoting resolved. A template
+    such as ``.env.example`` excuses itself only, not the rest of the command.
+    """
+    try:
+        words = shlex.split(command, posix=True)
+    except ValueError:
+        words = []
+    for text in (command, *words):
+        for token in _TOKEN_SPLIT_RE.split(text.replace("\\", "/") if text is command else text):
+            token = _ATTACHED_OPTION_RE.sub("", token.strip("{}[]"))
+            if not token or token.endswith(ENV_TEMPLATES):
+                continue
+            if any(pat.search(token) for pat in SENSITIVE_PATH_PATTERNS):
+                return True
+            name = token.rsplit("/", 1)[-1]
+            if name.startswith(".e") and any(c in name for c in "*?["):
+                if any(fnmatch.fnmatchcase(known, name) for known in _ENV_GLOB_NAMES):
+                    return True
+    return False
 
 
 def _is_reserved_path(path: str) -> bool:
@@ -123,7 +156,7 @@ def evaluate_claude_tool_call(
     if tool_name in {"Read", "Write", "Edit", "MultiEdit"}:
         raw_path = str(tool_input.get("file_path") or tool_input.get("path") or "").replace("\\", "/")
         # Ignore explicitly safe template files like .env.example
-        if not raw_path.endswith((".env.example", ".env.sample", ".env.template")):
+        if not raw_path.endswith(ENV_TEMPLATES):
             for pat in SENSITIVE_PATH_PATTERNS:
                 if pat.search(raw_path):
                     return (
@@ -142,13 +175,12 @@ def evaluate_claude_tool_call(
                     code,
                     f"AgentGate blocked Bash command matching policy rule [{code}].",
                 )
-        for pat in SENSITIVE_PATH_PATTERNS:
-            if pat.search(cmd) and not re.search(r"\.env\.(example|sample|template)\b", cmd):
-                return (
-                    False,
-                    "BASH_CREDENTIAL_READ_DENIED",
-                    "AgentGate blocked Bash command referencing a protected credential file.",
-                )
+        if _references_credential_file(cmd):
+            return (
+                False,
+                "BASH_CREDENTIAL_READ_DENIED",
+                "AgentGate blocked Bash command referencing a protected credential file.",
+            )
         # v12.2: modelled shell effects (reserved namespace entries) from the
         # reference literal-subset analyzer.
         effect_cwd = tool_input.get("cwd")

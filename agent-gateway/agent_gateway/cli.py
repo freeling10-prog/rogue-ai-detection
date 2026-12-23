@@ -1,4 +1,4 @@
-"""CLI: python -m agent_gateway serve|approve|audit|verify|evaluate-collusion|p3-calibrate|health-check
+"""CLI: python -m agent_gateway serve|approve|audit|verify|evaluate-collusion|p3-calibrate|classify-tools|health-check
 
 ``audit`` reads an agentwatch-analyzer output directory and writes an executive
 HTML report plus a pure-Python text PDF, a scrubbed ``findings.json``, an
@@ -17,6 +17,10 @@ does not bind a port.
 leakage ledger in log-only mode and prints quarter-bit spend per session and
 per coalition, the split over the cost components, and a budget with a
 margin. It reads one file, holds nothing, and needs no HMAC key.
+
+``classify-tools`` lists one third-party MCP server's tools, suggests a class
+for each, and stores the reads you approve in the registry file. With a
+command after ``--`` it starts that server; it calls no tool.
 """
 from __future__ import annotations
 
@@ -25,6 +29,7 @@ import json
 import sys
 from pathlib import Path
 
+from .mcp_capability_manifest_guard import PROFILES
 from .paths import default_registry_path
 
 
@@ -130,8 +135,31 @@ def main(argv: list[str] | None = None) -> int:
     cal.add_argument("--show-ids", action="store_true", help="Print session ids instead of their hashes")
     cal.add_argument("--json", action="store_true", help="Print the full summary as JSON")
 
+    ct = sub.add_parser(
+        "classify-tools",
+        help="Suggest a class for each tool of an MCP server and approve the reads",
+        usage="agent-gateway classify-tools --server NAME (--tools FILE | -- COMMAND [ARG ...]) [options]",
+    )
+    ct.add_argument("--server", required=True, help="Server name, exactly as the gateway is given it")
+    ct.add_argument("--tools", type=Path, default=None, help="Saved result of an MCP tools/list request")
+    ct.add_argument("--registry", type=Path, default=None, help="Registry file to update (default: as for serve)")
+    ct.add_argument("--approve", action="append", default=[], metavar="TOOL",
+                    help="Approve this tool as a read without asking (repeatable)")
+    ct.add_argument("--revoke", action="append", default=[], metavar="TOOL",
+                    help="Remove this tool's approval (repeatable)")
+    ct.add_argument("--max-tools", type=int, default=32, help="The gateway's max_tools_per_server, if changed")
+    ct.add_argument("--profile", choices=PROFILES, default=None,
+                    help="The gateway's mcp_server_profiles entry for this server, if set")
+    ct.add_argument("--timeout", type=float, default=60.0, help="Seconds to wait for a started server (default 60)")
+    ct.add_argument("--json", action="store_true", help="Print the review as JSON and never ask")
+
     sub.add_parser("health-check", help="Print local health path reminder")
 
+    argv = list(sys.argv[1:] if argv is None else argv)
+    server_command: list[str] = []
+    if argv[:1] == ["classify-tools"] and "--" in argv:
+        cut = argv.index("--")
+        argv, server_command = argv[:cut], argv[cut + 1:]
     args = p.parse_args(argv)
     if args.cmd in ("serve", "approve", "audit", "verify", "evaluate-collusion"):
         from .capability import hmac_key
@@ -230,6 +258,25 @@ def main(argv: list[str] | None = None) -> int:
             out["written"] = {k: str(v) for k, v in paths.items()}
         print(json.dumps(out, indent=2))
         return 0 if collusion_eval.ok(doc) else 1
+    if args.cmd == "classify-tools":
+        from . import classify_tools
+
+        if bool(args.tools) == bool(server_command):
+            print("error: give either --tools FILE or a server command after --", file=sys.stderr)
+            return 2
+        prompt = input if sys.stdin.isatty() and sys.stdout.isatty() and not args.json else None
+        try:
+            tools = (classify_tools.load_tools(args.tools) if args.tools
+                     else classify_tools.list_stdio_tools(server_command, args.timeout))
+            return classify_tools.run(
+                args.server, tools, args.registry or default_registry_path(), approve=args.approve,
+                revoke=args.revoke, ask=prompt, as_json=args.json, profile=args.profile, max_tools=args.max_tools)
+        except classify_tools.ClassifyError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        except (KeyboardInterrupt, EOFError):
+            print("\nStopped. Nothing was changed.", file=sys.stderr)
+            return 130
     if args.cmd == "health-check":
         print("GET http://127.0.0.1:9100/health")
         return 0

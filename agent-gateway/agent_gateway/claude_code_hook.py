@@ -59,6 +59,7 @@ measured CPU time of each decision.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -116,6 +117,11 @@ _CRED_DIRS = frozenset({".ssh", ".aws"})
 _CRED_FILES = frozenset({".npmrc", ".pypirc"})
 _TOKEN_STRIP = "\"'`;|&()<>{}[],"
 _SPLIT_RE = re.compile(r"[\s=:]+")
+# Second cut for one word: curl's ``@file`` / ``name=<file;type=``, unspaced redirects and pipes.
+_INNER_SPLIT_RE = re.compile(r"[=:@;,|&<>()`]+")
+_ATTACHED_OPTION_RE = re.compile(r"^-[A-Za-z](?=[.~/$])")
+# Names a ``.e*`` style glob is tested against. A leading ``*`` does not match dotfiles in a shell.
+_ENV_GLOB_NAMES = (".env", ".env.local", ".env.production", ".env.development")
 
 # --- shell command policy ---------------------------------------------------------
 
@@ -173,11 +179,27 @@ def protected_path(path: str) -> Optional[str]:
     return None
 
 
+def _env_glob(path: str) -> Optional[str]:
+    """``path`` when its last component is a glob such as ``.e*`` that expands to a ``.env`` file."""
+    name = path.rsplit("/", 1)[-1]
+    if name.startswith(".e") and any(c in name for c in "*?["):
+        if any(fnmatch.fnmatchcase(known, name) for known in _ENV_GLOB_NAMES):
+            return name
+    return None
+
+
 def _command_paths(command: str) -> Iterable[str]:
     for token in _SPLIT_RE.split(command):
         token = token.strip(_TOKEN_STRIP)
         if token:
             yield token
+    # Again on shell words, where quotes and backslashes are resolved, cut at the
+    # characters that can sit directly against a file name (``-d@.env``, ``cat<.env``).
+    for word in _words(command):
+        for part in _INNER_SPLIT_RE.split(word):
+            part = _ATTACHED_OPTION_RE.sub("", part.strip(_TOKEN_STRIP))
+            if part:
+                yield part
 
 
 def _words(segment: str) -> list[str]:
@@ -338,7 +360,7 @@ def evaluate(tool_name: str, tool_input: Any, *, workspace_allow: Iterable[str] 
     if tool_name == "Bash":
         command = str(tool_input.get("command") or "")
         for token in _command_paths(command):
-            hit = protected_path(token)
+            hit = protected_path(token) or _env_glob(token)
             if hit:
                 return HookDecision(False, "CREDENTIAL_PATH_DENIED",
                                     f"Bash command references a protected credential path ({hit})")

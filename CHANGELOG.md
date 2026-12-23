@@ -4,6 +4,21 @@ Release notes for the AgentGate lab stack in this repository. This file
 describes the v1.0.0 snapshot. It is not a git tag and it is not a GitHub
 Release.
 
+## [Unreleased] - classify-tools setup command (23 December 2026)
+
+- `agent-gateway classify-tools` (`agent_gateway/classify_tools.py`): lists one third-party MCP server's tools, from a saved `tools/list` result or a stdio server it starts, suggests a class for each, and stores the reads the operator approves in the registry's `declared_read_tools`. Nothing is stored without a `y` or `--approve`; `--revoke` removes an approval. Policy decisions are unchanged.
+- Only the read class has an effect. Suggested writes, sends and sensitive reads are shown and stay held. Suggestions are a name and text heuristic and can be wrong.
+- Tests: `tests/test_classify_tools.py`.
+
+## [Unreleased] - leaks beside the checked arguments (23 December 2026)
+
+- `mcp_proxy.py` / `pep.py`: only tool arguments, resource URIs and prompt names were checked for held secrets. The rest of a forwarded client message was not: `_meta`, `inputResponses`, `requestState`, cursors, a string id, the tool name, a non-object `arguments`, unknown members and methods, notifications, and replies to server requests. `PolicyEngine.scan_envelope` now runs the watermark, de-obfuscation and encoded-coverage guards on that text when it leaves for a non-core server or an outbound tool. A hit is denied and freezes the key like one in the arguments, and the finding carries `channel: mcp_envelope`. A reply to a server request is replaced with an error. An OOB approval does not release it.
+- An exact echo of a `requestState` or cursor issued by the same server is not scanned. The temporal accumulator and the opt-in validators do not run on this text. An integer id is not scanned.
+- `claude_code_hook.py`: `.env`, `.npmrc` and similar names are now found next to shell and curl syntax (`curl -d @.env`, `-F 'f=<.env;type=...'`, `-T.env`, `cat<.env`), through quotes and backslashes, and as a `.e*` glob. Still lexical: an archive of the directory or a name built at run time is not seen.
+- `pep.py`: after a sensitive read over MCP, any argument containing "text" was refused, "context" included, because the result's own `"type": "text"` label was fingerprinted as a secret. Content-block types, their MIME types and `resultType` are no longer fingerprinted, and result values under 6 characters are no longer given to the temporal accumulator (the floor the de-obfuscation guard already had). A 4 or 5 character secret, such as a PIN, is therefore not tracked.
+- Root `claude_code_hook.py`: `cat .env` was allowed, because its credential patterns matched only when the path had a directory and ended the command. They are now tried on every file name in the command. A template name no longer excuses the whole command, so `cp .env.example .env` is denied, as in the package hook.
+- Tests: `tests/test_mcp_envelope_leak.py`, `tests/test_sensitive_read_labels.py`, `tests/test_root_claude_hook.py`, and new cases in `tests/test_claude_code_hook.py`.
+
 ## [Unreleased] - three-offer pricing (3 December 2026)
 
 - Pricing: site, README and marketing/audit-offer.md now list three offers ($149 MCP Quick Check, $950 MCP Server Security Review, $1,500 Agent-Gateway Guardrail Drop-In). Other offers moved to marketing/parked-offers.md, unlinked.

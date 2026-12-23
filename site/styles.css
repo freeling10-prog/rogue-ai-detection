@@ -531,3 +531,9 @@ footer .fine { margin-top: 0; color: var(--muted); font-size: .78rem; }
 .evidence a:hover { color: var(--amber); text-decoration-color: var(--amber); }
 .evidence span { color: var(--muted); font-family: var(--mono); font-size: .74rem; }
 @media (max-width: 40rem) { .evidence ul { flex-direction: column; } }
+.booking { margin: var(--s-5) 0 var(--s-4); padding: var(--s-4); border: 1px solid var(--line-strong); max-width: 68ch; }
+.booking h3 { margin: 0 0 var(--s-2); font-size: 1rem; }
+.booking ol { margin: 0; padding-left: 2rem; }
+.booking li { margin: 0 0 .45rem; color: var(--muted); }
+.booking li strong { color: var(--ink); font-weight: 600; }
+.booking li::marker { color: var(--amber); font-family: var(--mono); }

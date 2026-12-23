@@ -22,7 +22,7 @@ No client list, testimonial, or certification is claimed. What you can check bef
 
 ## Clock
 
-Each offer's clock starts when its intake arrives, not at the first email. If the intake is incomplete, we say so and the clock starts when a usable one arrives.
+Each offer's clock starts once its invoice is paid and a usable intake is in, not at the first email. If the intake is incomplete, we say so and the clock starts when a usable one arrives.
 
 - MCP Quick Check: 48 hours from a usable config.
 - MCP Server Security Review: 3 business days from repo access (or a source zip) and a test configuration.
@@ -69,6 +69,8 @@ Attach or paste:
 - Which offer you want: MCP Quick Check ($149), MCP Server Security Review ($950), or Agent-Gateway Guardrail Drop-In ($1,500).
 - The reviewer's role, if you want the deliverable addressed to a function. A name is optional.
 
-We do not take production credentials. We do not install anything in your production environment. Reply first. The clock starts when the intake arrives, not when the email does.
+Alec replies to confirm scope, then sends an invoice for the fixed fee, paid in full before work starts.
+
+We do not take production credentials. We do not install anything in your production environment. Reply first. The clock starts once the invoice is paid and the intake is in, not when the email arrives.
 
 **Free alternative**, if you only want the lab to run on logs you already have: the Apache 2.0 GitHub Action [`.github/workflows/atlas-agent-audit.yml`](../.github/workflows/atlas-agent-audit.yml) in [this repository](https://github.com/freeling10-prog/rogue-ai-detection). That action does not bind a port and does not write the deliverables described above. The paid work is the written deliverable and a person's time; the code stays free either way.

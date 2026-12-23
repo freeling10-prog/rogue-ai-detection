@@ -4,6 +4,12 @@ Release notes for the AgentGate lab stack in this repository. This file
 describes the v1.0.0 snapshot. It is not a git tag and it is not a GitHub
 Release.
 
+## [Unreleased] - classify-tools setup command (23 December 2026)
+
+- `agent-gateway classify-tools` (`agent_gateway/classify_tools.py`): lists one third-party MCP server's tools, from a saved `tools/list` result or a stdio server it starts, suggests a class for each, and stores the reads the operator approves in the registry's `declared_read_tools`. Nothing is stored without a `y` or `--approve`; `--revoke` removes an approval. Policy decisions are unchanged.
+- Only the read class has an effect. Suggested writes, sends and sensitive reads are shown and stay held. Suggestions are a name and text heuristic and can be wrong.
+- Tests: `tests/test_classify_tools.py`.
+
 ## [Unreleased] - leaks beside the checked arguments (23 December 2026)
 
 - `mcp_proxy.py` / `pep.py`: only tool arguments, resource URIs and prompt names were checked for held secrets. The rest of a forwarded client message was not: `_meta`, `inputResponses`, `requestState`, cursors, a string id, the tool name, a non-object `arguments`, unknown members and methods, notifications, and replies to server requests. `PolicyEngine.scan_envelope` now runs the watermark, de-obfuscation and encoded-coverage guards on that text when it leaves for a non-core server or an outbound tool. A hit is denied and freezes the key like one in the arguments, and the finding carries `channel: mcp_envelope`. A reply to a server request is replaced with an error. An OOB approval does not release it.

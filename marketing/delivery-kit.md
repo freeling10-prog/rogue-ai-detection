@@ -7,7 +7,7 @@ How to deliver each offer in [audit-offer.md](audit-offer.md), from the first em
 These need a person. Nothing in the repository can do them.
 
 - [ ] Send a test message to alec@room23.net from another account and reply to it.
-- [ ] Choose how you take payment (for example a Stripe payment link per offer) and when: the templates below assume payment before the clock starts.
+- [ ] Set up how you send invoices: one for the fixed fee, sent after scope is agreed. The templates below assume it is paid in full before the clock starts.
 - [ ] Have a lawyer read the engagement terms below, and decide who the contracting party is.
 - [ ] Decide where customer files live and when they are deleted. The terms below say 30 days after delivery.
 - [ ] Generate a sealing key once, and keep it in a password manager: `python3 -c "import secrets; print(secrets.token_hex(32))"`. Export it as `AGENT_GATEWAY_HMAC_KEY` when you write or verify a report.
@@ -61,7 +61,7 @@ Needs: the tool list, repository access, and the client config. Servers must run
 
 **Intake reply**
 
-> Thanks for getting in touch. To start the {{offer}} (${{fee}}, fixed) I need: {{needs}}. Please remove all secrets first; I never need a real credential. Payment: {{payment_link}}. Terms: {{terms}}. The {{clock}} clock starts when both are in, and I will confirm the due time.
+> Thanks for getting in touch. To start the {{offer}} (${{fee}}, fixed) I need: {{needs}}. Please remove all secrets first; I never need a real credential. Once I have it, I will reply to confirm whether the work fits the offer. If it does, an invoice for the fixed fee follows, paid in full before work starts. Terms: {{terms}}. The {{clock}} clock starts once the invoice is paid and a usable intake is in, and I will confirm the due time.
 
 **Clock started**
 

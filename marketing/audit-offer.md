@@ -22,11 +22,11 @@ No client list, testimonial, or certification is claimed. What you can check bef
 
 ## Clock
 
-Each offer's clock starts once its invoice is paid and a usable intake is in, not at the first email. If the intake is incomplete, we say so and the clock starts when a usable one arrives.
+Each offer's clock starts once its invoice is paid and a usable intake is in, not at the first email. If the intake is incomplete, we say so and the clock starts once the invoice is paid and a usable intake is in.
 
-- MCP Quick Check: 48 hours from a usable config.
-- MCP Server Security Review: 3 business days from repo access (or a source zip) and a test configuration.
-- Agent-Gateway Guardrail Drop-In: 5 business days from the tool list and repo access.
+- MCP Quick Check: 48 hours from payment and a usable config.
+- MCP Server Security Review: 3 business days from payment, repo access (or a source zip) and a test configuration.
+- Agent-Gateway Guardrail Drop-In: 5 business days from payment, the tool list and repo access.
 
 ## What you receive
 

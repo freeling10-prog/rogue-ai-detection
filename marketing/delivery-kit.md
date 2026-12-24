@@ -61,7 +61,7 @@ Needs: the tool list, repository access, and the client config. Servers must run
 
 **Intake reply**
 
-> Thanks for getting in touch. To start the {{offer}} (${{fee}}, fixed) I need: {{needs}}. Please remove all secrets first; I never need a real credential. Payment: {{payment_link}}. Terms: {{terms}}. The {{clock}} clock starts when both are in, and I will confirm the due time.
+> Thanks for getting in touch. To start the {{offer}} (${{fee}}, fixed) I need: {{needs}}. Please remove all secrets first; I never need a real credential. Once I have it, I will reply to confirm whether the work fits the offer. If it does, an invoice for the fixed fee follows, paid in full before work starts. Terms: {{terms}}. The {{clock}} clock starts once the invoice is paid and a usable intake is in, and I will confirm the due time.
 
 **Clock started**
 

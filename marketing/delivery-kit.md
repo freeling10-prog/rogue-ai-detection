@@ -7,7 +7,7 @@ How to deliver each offer in [audit-offer.md](audit-offer.md), from the first em
 These need a person. Nothing in the repository can do them.
 
 - [ ] Send a test message to alec@room23.net from another account and reply to it.
-- [ ] Choose how you take payment (for example a Stripe payment link per offer) and when: the templates below assume payment before the clock starts.
+- [ ] Set up how you send invoices: one for the fixed fee, sent after scope is agreed. The templates below assume it is paid in full before the clock starts.
 - [ ] Have a lawyer read the engagement terms below, and decide who the contracting party is.
 - [ ] Decide where customer files live and when they are deleted. The terms below say 30 days after delivery.
 - [ ] Generate a sealing key once, and keep it in a password manager: `python3 -c "import secrets; print(secrets.token_hex(32))"`. Export it as `AGENT_GATEWAY_HMAC_KEY` when you write or verify a report.
